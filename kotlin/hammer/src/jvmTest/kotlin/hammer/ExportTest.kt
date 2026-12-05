@@ -64,4 +64,18 @@ class ExportTest {
 		).forEach { assertNull(proseImageId(Json.parseToJsonElement(it)), it) }
 		assertEquals(7, proseImageId(Json.parseToJsonElement("""{"name":"Map","id":7,"type":"image"}""")))
 	}
+
+	@Test
+	fun `an image block carries the layout the author gave it`() {
+		fun layout(json: String) = proseImageLayout(Json.parseToJsonElement(json))
+		assertEquals(ImageLayout(), layout("""{"type":"image","id":5,"name":"Map"}"""))
+		assertEquals(ImageLayout(widthPercent = 50), layout("""{"type":"image","id":5,"name":"Map","width":50}"""))
+		assertEquals(ImageLayout(align = ImageAlign.RIGHT), layout("""{"type":"image","id":5,"align":"right"}"""))
+		assertEquals(ImageLayout(100, ImageAlign.LEFT), layout("""{"type":"image","id":5,"width":100,"align":"left"}"""))
+		listOf(
+			"""{"type":"image","width":0,"align":"center"}""", """{"type":"image","width":101}""",
+			"""{"type":"image","width":"50","align":1}""", """{"type":"image","width":50.5}""",
+			"""{"type":"paragraph","width":50,"align":"left"}""", """{"width":50}""", "[]", "null",
+		).forEach { assertEquals(ImageLayout(), layout(it), it) }
+	}
 }

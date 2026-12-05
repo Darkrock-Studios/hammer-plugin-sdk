@@ -4,7 +4,9 @@ import hammer.ops.Hammer
 import hammer.ops.ImageContent
 
 // Markdown shows a project image as `![image](hammer://image/<id>)`, or with the destination in angle
-// brackets, `<hammer://image/<id>>`. The alt text means nothing: Hammer shows the image's own name.
+// brackets, `<hammer://image/<id>>`. The alt text means nothing: Hammer shows the image's own name. A
+// reference may carry the image's layout after a `?`, `hammer://image/<id>?w=50&align=left`, which
+// [parseImageLayout] reads.
 
 /** What every image reference starts with. */
 const val IMAGE_REFERENCE_PREFIX = "hammer://image/"
@@ -12,20 +14,81 @@ const val IMAGE_REFERENCE_PREFIX = "hammer://image/"
 /** The reference to the image [imageId], `hammer://image/<id>`, for Markdown such as `![image](…)`. */
 fun imageReference(imageId: Int): String = "$IMAGE_REFERENCE_PREFIX$imageId"
 
+/** The side of the text an image sits against; an image without one is centred. */
+enum class ImageAlign(val key: String) {
+	LEFT("left"),
+	RIGHT("right");
+
+	companion object {
+		/** The side [key] spells, ignoring case; null for anything but `left` and `right`. */
+		fun fromKey(key: String): ImageAlign? = entries.firstOrNull { it.key.equals(key, ignoreCase = true) }
+	}
+}
+
 /**
- * The image id a reference names: `hammer://image/3`, or `<hammer://image/3>`, is 3. Null for anything
- * else, such as another scheme, an id that is empty, not all ASCII digits, or too large for an Int.
+ * How an image is laid out on its line: [widthPercent], 1 to 100, of the text width, and the side it
+ * sits against. Null is the default, 70% of the text width and centred.
  */
-fun parseImageReference(reference: String): Int? {
+data class ImageLayout(val widthPercent: Int? = null, val align: ImageAlign? = null) {
+	companion object {
+		/** [value] when it is a width Hammer accepts, 1 to 100; null for anything else, which takes the default. */
+		fun width(value: Long?): Int? = value?.takeIf { it in 1..100 }?.toInt()
+	}
+}
+
+/**
+ * The reference to the image [imageId] laid out as [layout], such as `hammer://image/12?w=50&align=left`:
+ * each setting only when it is set, so a default layout is the plain [imageReference].
+ */
+fun imageReference(imageId: Int, layout: ImageLayout): String {
+	val settings = listOfNotNull(
+		layout.widthPercent?.let { "w=$it" },
+		layout.align?.let { "align=${it.key}" },
+	)
+	return if (settings.isEmpty()) imageReference(imageId) else imageReference(imageId) + "?" + settings.joinToString("&")
+}
+
+/**
+ * The image id a reference names: `hammer://image/3`, or `<hammer://image/3>`, is 3, and so is
+ * `hammer://image/3?w=50&align=left`, whose settings follow the id. Null for anything else, such as
+ * another scheme, an id that is empty, not all ASCII digits, or too large for an Int, or settings
+ * holding anything but ASCII letters, digits, `=`, and `&`.
+ */
+fun parseImageReference(reference: String): Int? = splitImageReference(reference)?.first
+
+/**
+ * The layout a reference carries, `w` as a percentage from 1 to 100 and `align` as `left` or `right`.
+ * A setting Hammer does not know, or a value out of range, is left at its default, as is the layout
+ * of anything that [parseImageReference] reads no image from.
+ */
+fun parseImageLayout(reference: String): ImageLayout {
+	val settings = splitImageReference(reference)?.second ?: return ImageLayout()
+	var layout = ImageLayout()
+	for (setting in settings.split('&')) {
+		val key = setting.substringBefore('=')
+		val value = setting.substringAfter('=', "")
+		when (key) {
+			"w" -> layout = layout.copy(widthPercent = ImageLayout.width(value.toLongOrNull()))
+			"align" -> layout = layout.copy(align = ImageAlign.fromKey(value))
+		}
+	}
+	return layout
+}
+
+// The id and the settings after its `?`, empty when there are none.
+private fun splitImageReference(reference: String): Pair<Int, String>? {
 	val source = if (reference.length >= 2 && reference.first() == '<' && reference.last() == '>') {
 		reference.substring(1, reference.length - 1)
 	} else {
 		reference
 	}
 	if (!source.startsWith(IMAGE_REFERENCE_PREFIX)) return null
-	val digits = source.substring(IMAGE_REFERENCE_PREFIX.length)
+	val rest = source.substring(IMAGE_REFERENCE_PREFIX.length)
+	val digits = rest.substringBefore('?')
+	val settings = rest.substringAfter('?', "")
 	if (digits.isEmpty() || !digits.all { it in '0'..'9' }) return null
-	return digits.toIntOrNull()
+	if (!settings.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '=' || it == '&' }) return null
+	return digits.toIntOrNull()?.let { it to settings }
 }
 
 /**

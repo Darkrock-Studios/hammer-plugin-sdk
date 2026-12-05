@@ -4,7 +4,8 @@
 //! An exporter whose manifest entry sets `images = true` gets the files of the images the story shows
 //! in [Request::images], and with `cover = true` as well, the project's cover. In markdown, an image
 //! is `![image](hammer://image/<id>)`, which [crate::images] reads; in prose, a line holding only an
-//! image is a block `{"type": "image", "id": 5, "name": "Map"}`, which [prose_image_id] reads. An image
+//! image is a block `{"type": "image", "id": 5, "name": "Map"}`, which [prose_image_id] reads, with the
+//! layout the author gave it (`"width"` and `"align"`) for [prose_image_layout]. An image
 //! inside a line, or one whose file Hammer could not read, is its name as text, never a block.
 //!
 //! ```ignore
@@ -32,6 +33,8 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+
+use crate::images::{Align, Layout};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +113,21 @@ pub fn prose_image_id(block: &Value) -> Option<i32> {
         return None;
     }
     block.get("id")?.as_i64()?.try_into().ok()
+}
+
+/// The layout of a prose `image` block, `{"type": "image", "id": 5, "name": "Map", "width": 50, "align":
+/// "left"}`: Hammer writes `width`, 1 to 100 percent of the text width, and `align`, `left` or `right`,
+/// each only when the author set one, so either can be missing. A missing key, a value out of range,
+/// and any other block give the default, 70% of the text width and centred.
+pub fn prose_image_layout(block: &Value) -> Layout {
+    let is_image = block.get("type").and_then(Value::as_str) == Some("image");
+    if !is_image {
+        return Layout::default();
+    }
+    Layout {
+        width_percent: block.get("width").and_then(Value::as_i64).and_then(Layout::width),
+        align: block.get("align").and_then(Value::as_str).and_then(Align::from_key),
+    }
 }
 
 /// What the `export` export returns, as [Archive::to_json], for a format whose manifest entry sets
@@ -321,6 +339,36 @@ mod tests {
             assert_eq!(prose_image_id(&block), None, "{block}");
         }
         assert_eq!(prose_image_id(&json!({"name": "Map", "id": 7, "type": "image"})), Some(7));
+    }
+
+    #[test]
+    fn an_image_block_carries_the_layout_the_author_gave_it() {
+        let layout = |block| prose_image_layout(&block);
+        assert_eq!(layout(json!({"type": "image", "id": 5, "name": "Map"})), Layout::default());
+        assert_eq!(
+            layout(json!({"type": "image", "id": 5, "name": "Map", "width": 50})),
+            Layout { width_percent: Some(50), align: None }
+        );
+        assert_eq!(
+            layout(json!({"type": "image", "id": 5, "name": "Map", "align": "right"})),
+            Layout { width_percent: None, align: Some(Align::Right) }
+        );
+        assert_eq!(
+            layout(json!({"type": "image", "id": 5, "name": "Map", "width": 100, "align": "left"})),
+            Layout { width_percent: Some(100), align: Some(Align::Left) }
+        );
+        for block in [
+            json!({"type": "image", "width": 0, "align": "center"}),
+            json!({"type": "image", "width": 101}),
+            json!({"type": "image", "width": "50", "align": 1}),
+            json!({"type": "image", "width": 50.5}),
+            json!({"type": "paragraph", "width": 50, "align": "left"}),
+            json!({"width": 50}),
+            json!([]),
+            Value::Null,
+        ] {
+            assert_eq!(prose_image_layout(&block), Layout::default(), "{block}");
+        }
     }
 
     #[test]
