@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlin.io.encoding.Base64
 
 /** A request carrying the plugin's settings: each declared setting's current value. */
@@ -45,7 +46,8 @@ class ExportRequest(
 	 *
 	 * Markdown shows an image as `![image](hammer://image/<id>)`, which [findImageIds] and
 	 * [parseImageReference] read. In prose, with `images = true`, a line holding only an image is a block
-	 * `{"type": "image", "id": 5, "name": "Map"}`, which [proseImageId] reads; without it, the image is
+	 * `{"type": "image", "id": 5, "name": "Map"}`, which [proseImageId] reads, and [proseImageLayout] the
+	 * layout the author gave it (`"width"` and `"align"`); without it, the image is
 	 * a paragraph of its name. An image inside a line, or one whose file Hammer could not read, is its
 	 * name as text, never a block.
 	 */
@@ -88,6 +90,21 @@ fun proseImageId(block: JsonElement): Int? {
 	val type = fields["type"] as? JsonPrimitive
 	if (type == null || !type.isString || type.content != "image") return null
 	return (fields["id"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
+}
+
+/**
+ * The layout of a prose `image` block, `{"type": "image", "id": 5, "name": "Map", "width": 50, "align":
+ * "left"}`: Hammer writes `width`, 1 to 100 percent of the text width, and `align`, `left` or `right`,
+ * each only when the author set one, so either can be missing. A missing key, a value out of range, and
+ * any other block give the default, 70% of the text width and centred.
+ */
+fun proseImageLayout(block: JsonElement): ImageLayout {
+	val fields = block as? JsonObject ?: return ImageLayout()
+	val type = fields["type"] as? JsonPrimitive
+	if (type == null || !type.isString || type.content != "image") return ImageLayout()
+	val width = (fields["width"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+	val align = (fields["align"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+	return ImageLayout(ImageLayout.width(width), align?.let(ImageAlign::fromKey))
 }
 
 /** What the `action` export is given: one of the manifest's `[[actions]]`, run from a screen of a project. */

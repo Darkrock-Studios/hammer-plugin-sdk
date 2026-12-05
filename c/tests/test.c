@@ -212,6 +212,54 @@ static int image_ids_are(const char *markdown, const char *expected) {
   return same;
 }
 
+static HammerImageLayout image_layout(const char *reference) {
+  return hammer_image_layout((HammerText){reference, strlen(reference)});
+}
+
+static HammerImageLayout block_layout(const char *block) { return hammer_image_block_layout(block, strlen(block)); }
+
+static int layout_is(HammerImageLayout layout, int32_t width, int align) {
+  return layout.width_percent == width && layout.align == align;
+}
+
+static void reads_image_layouts(void) {
+  HAMMER_CHECK(image_id("hammer://image/3?w=50") == 3);
+  HAMMER_CHECK(image_id("<hammer://image/3?w=50&align=left>") == 3);
+  HAMMER_CHECK(image_id("hammer://image/3?") == 3);
+  const char *none[] = {"hammer://image/3?x=%20", "hammer://image/3?w=5 0", "hammer://image/3?w=50#a", "hammer://image/?w=50"};
+  for (size_t i = 0; i < sizeof none / sizeof *none; i++) HAMMER_CHECK(image_id(none[i]) < 0);
+
+  HAMMER_CHECK(layout_is(image_layout("hammer://image/3"), 0, HAMMER_IMAGE_ALIGN_CENTER));
+  HAMMER_CHECK(layout_is(image_layout("hammer://image/3?w=50"), 50, HAMMER_IMAGE_ALIGN_CENTER));
+  HAMMER_CHECK(layout_is(image_layout("hammer://image/3?align=right"), 0, HAMMER_IMAGE_ALIGN_RIGHT));
+  HAMMER_CHECK(layout_is(image_layout("<hammer://image/3?w=100&align=LEFT>"), 100, HAMMER_IMAGE_ALIGN_LEFT));
+  HAMMER_CHECK(layout_is(image_layout("hammer://image/3?align=left&w=1"), 1, HAMMER_IMAGE_ALIGN_LEFT));
+  const char *defaults[] = {
+      "hammer://image/3?w=0", "hammer://image/3?w=101", "hammer://image/3?w=", "hammer://image/3?w=x",
+      "hammer://image/3?w=99999999999999999999", "hammer://image/3?align=center", "hammer://image/3?color=red",
+      "hammer://image/3?w", "hammer://image/3?&&", "hammer://image/x?w=50", "https://example.com/3.png?w=50", "",
+  };
+  for (size_t i = 0; i < sizeof defaults / sizeof *defaults; i++) {
+    HAMMER_CHECK(layout_is(image_layout(defaults[i]), 0, HAMMER_IMAGE_ALIGN_CENTER));
+  }
+  HAMMER_CHECK(layout_is(image_layout("hammer://image/3?w=0&align=left"), 0, HAMMER_IMAGE_ALIGN_LEFT));
+
+  HAMMER_CHECK(layout_is(block_layout("{\"type\":\"image\",\"id\":5,\"name\":\"Map\"}"), 0, HAMMER_IMAGE_ALIGN_CENTER));
+  HAMMER_CHECK(layout_is(block_layout("{\"type\":\"image\",\"id\":5,\"name\":\"Map\",\"width\":50}"), 50,
+                         HAMMER_IMAGE_ALIGN_CENTER));
+  HAMMER_CHECK(layout_is(block_layout("{\"type\":\"image\",\"id\":5,\"align\":\"right\"}"), 0, HAMMER_IMAGE_ALIGN_RIGHT));
+  HAMMER_CHECK(layout_is(block_layout("{\"align\":\"left\",\"width\":100,\"id\":5,\"type\":\"image\"}"), 100,
+                         HAMMER_IMAGE_ALIGN_LEFT));
+  const char *blocks[] = {
+      "{\"type\":\"image\",\"width\":0,\"align\":\"center\"}", "{\"type\":\"image\",\"width\":101}",
+      "{\"type\":\"image\",\"width\":\"50\",\"align\":1}", "{\"type\":\"paragraph\",\"width\":50,\"align\":\"left\"}",
+      "{\"width\":50}", "[]", "null", "",
+  };
+  for (size_t i = 0; i < sizeof blocks / sizeof *blocks; i++) {
+    HAMMER_CHECK(layout_is(block_layout(blocks[i]), 0, HAMMER_IMAGE_ALIGN_CENTER));
+  }
+}
+
 static void reads_image_references(void) {
   HAMMER_CHECK(image_id("hammer://image/3") == 3);
   HAMMER_CHECK(image_id("<hammer://image/3>") == 3);
@@ -548,6 +596,7 @@ int main(void) {
   writes_replies();
   reads_and_writes_entities();
   reads_image_references();
+  reads_image_layouts();
   decodes_base64();
   reads_export_images();
   encodes_base64();

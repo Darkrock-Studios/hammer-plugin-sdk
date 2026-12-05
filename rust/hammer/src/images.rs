@@ -1,6 +1,7 @@
 //! Image references in Markdown. Hammer shows a project image as `![image](hammer://image/<id>)`, or
 //! with the destination in angle brackets, `<hammer://image/<id>>`. The alt text means nothing: Hammer
-//! shows the image's own name.
+//! shows the image's own name. A reference may carry the image's layout after a `?`,
+//! `hammer://image/<id>?w=50&align=left`, which [parse_layout] reads.
 
 /// What every image reference starts with.
 pub const PREFIX: &str = "hammer://image/";
@@ -10,16 +11,97 @@ pub fn reference(image_id: i32) -> String {
     format!("{PREFIX}{image_id}")
 }
 
-/// The image id a reference names: `hammer://image/3`, or `<hammer://image/3>`, is 3. None for
-/// anything else, such as another scheme, an id that is empty, not all ASCII digits, or too large for
-/// an `i32`.
+/// The side of the text an image sits against; an image without one is centred.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Align {
+    Left,
+    Right,
+}
+
+impl Align {
+    /// How a reference and a prose block spell the side.
+    pub fn key(self) -> &'static str {
+        match self {
+            Align::Left => "left",
+            Align::Right => "right",
+        }
+    }
+
+    /// The side a key spells, ignoring case; none for anything but `left` and `right`.
+    pub fn from_key(key: &str) -> Option<Align> {
+        [Align::Left, Align::Right].into_iter().find(|align| align.key().eq_ignore_ascii_case(key))
+    }
+}
+
+/// How an image is laid out on its line: `width_percent`, 1 to 100, of the text width, and the side
+/// it sits against. None is the default, 70% of the text width and centred.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Layout {
+    pub width_percent: Option<u8>,
+    pub align: Option<Align>,
+}
+
+impl Layout {
+    /// A width in range as Hammer reads one; none for anything else, which takes the default.
+    pub fn width(value: i64) -> Option<u8> {
+        u8::try_from(value).ok().filter(|width| (1..=100).contains(width))
+    }
+}
+
+/// The reference to the image `image_id` laid out as `layout`, such as `hammer://image/12?w=50&align=left`:
+/// each setting only when it is set, so a default layout is the plain [reference].
+pub fn reference_with_layout(image_id: i32, layout: Layout) -> String {
+    let mut settings = Vec::new();
+    if let Some(width) = layout.width_percent {
+        settings.push(format!("w={width}"));
+    }
+    if let Some(align) = layout.align {
+        settings.push(format!("align={}", align.key()));
+    }
+    if settings.is_empty() {
+        reference(image_id)
+    } else {
+        format!("{}?{}", reference(image_id), settings.join("&"))
+    }
+}
+
+/// The image id a reference names: `hammer://image/3`, or `<hammer://image/3>`, is 3, and so is
+/// `hammer://image/3?w=50&align=left`, whose settings follow the id. None for anything else, such as
+/// another scheme, an id that is empty, not all ASCII digits, or too large for an `i32`, or settings
+/// holding anything but ASCII letters, digits, `=`, and `&`.
 pub fn parse_reference(reference: &str) -> Option<i32> {
+    split_reference(reference).map(|(id, _)| id)
+}
+
+/// The layout a reference carries, `w` as a percentage from 1 to 100 and `align` as `left` or `right`.
+/// A setting Hammer does not know, or a value out of range, is left at its default, as is the layout
+/// of anything that [parse_reference] reads no image from.
+pub fn parse_layout(reference: &str) -> Layout {
+    let mut layout = Layout::default();
+    let Some((_, settings)) = split_reference(reference) else { return layout };
+    for setting in settings.split('&') {
+        let (key, value) = setting.split_once('=').unwrap_or((setting, ""));
+        match key {
+            "w" => layout.width_percent = value.parse::<i64>().ok().and_then(Layout::width),
+            "align" => layout.align = Align::from_key(value),
+            _ => {}
+        }
+    }
+    layout
+}
+
+// The id and the settings after its `?`, empty when there are none.
+fn split_reference(reference: &str) -> Option<(i32, &str)> {
     let source = reference.strip_prefix('<').and_then(|it| it.strip_suffix('>')).unwrap_or(reference);
-    let digits = source.strip_prefix(PREFIX)?;
+    let rest = source.strip_prefix(PREFIX)?;
+    let (digits, settings) = rest.split_once('?').unwrap_or((rest, ""));
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    digits.parse().ok()
+    if !settings.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'=' || b == b'&') {
+        return None;
+    }
+    Some((digits.parse().ok()?, settings))
 }
 
 /// Every image id `markdown` refers to, each once, in the order they first appear: in images, angle-bracket destinations, reference definitions
@@ -78,6 +160,53 @@ mod tests {
         assert_eq!(parse_reference(&reference(42)), Some(42));
         assert_eq!(reference(42), "hammer://image/42");
         assert_eq!(parse_reference("hammer://image/2147483647"), Some(i32::MAX));
+    }
+
+    #[test]
+    fn settings_after_the_id_name_the_same_image() {
+        assert_eq!(parse_reference("hammer://image/3?w=50"), Some(3));
+        assert_eq!(parse_reference("<hammer://image/3?w=50&align=left>"), Some(3));
+        assert_eq!(parse_reference("hammer://image/3?"), Some(3));
+        assert_eq!(parse_reference("hammer://image/3?x=%20"), None);
+        assert_eq!(parse_reference("hammer://image/3?w=5 0"), None);
+        assert_eq!(parse_reference("hammer://image/3?w=50#a"), None);
+        assert_eq!(parse_reference("hammer://image/?w=50"), None);
+    }
+
+    #[test]
+    fn a_reference_carries_a_width_and_a_side() {
+        let layout = |reference| parse_layout(reference);
+        assert_eq!(layout("hammer://image/3"), Layout::default());
+        assert_eq!(layout("hammer://image/3?w=50"), Layout { width_percent: Some(50), align: None });
+        assert_eq!(layout("hammer://image/3?align=right"), Layout { width_percent: None, align: Some(Align::Right) });
+        assert_eq!(
+            layout("<hammer://image/3?w=100&align=LEFT>"),
+            Layout { width_percent: Some(100), align: Some(Align::Left) }
+        );
+        assert_eq!(layout("hammer://image/3?align=left&w=1").width_percent, Some(1));
+    }
+
+    #[test]
+    fn a_setting_out_of_range_or_unknown_takes_the_default() {
+        for text in [
+            "hammer://image/3?w=0", "hammer://image/3?w=101", "hammer://image/3?w=-5", "hammer://image/3?w=",
+            "hammer://image/3?w=x", "hammer://image/3?w=99999999999999999999", "hammer://image/3?align=center",
+            "hammer://image/3?color=red", "hammer://image/3?w", "hammer://image/3?&&",
+            "hammer://image/x?w=50", "https://example.com/3.png?w=50", "",
+        ] {
+            assert_eq!(parse_layout(text), Layout::default(), "{text}");
+        }
+        assert_eq!(parse_layout("hammer://image/3?w=0&align=left").align, Some(Align::Left));
+    }
+
+    #[test]
+    fn a_layout_writes_only_what_it_sets() {
+        assert_eq!(reference_with_layout(12, Layout::default()), "hammer://image/12");
+        assert_eq!(reference_with_layout(12, Layout { width_percent: Some(50), align: None }), "hammer://image/12?w=50");
+        let both = Layout { width_percent: Some(50), align: Some(Align::Left) };
+        assert_eq!(reference_with_layout(12, both), "hammer://image/12?w=50&align=left");
+        assert_eq!(parse_layout(&reference_with_layout(12, both)), both);
+        assert_eq!(find_ids(&reference_with_layout(12, both)), vec![12]);
     }
 
     #[test]

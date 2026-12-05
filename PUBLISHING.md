@@ -8,7 +8,7 @@ kit for their language.
 
 | Language | What ships | Name | Version |
 | --- | --- | --- | --- |
-| Kotlin | The kit, a Kotlin Multiplatform library (`jvm` and `wasmWasi`), on Maven Central | `com.darkrockstudios.hammer:hammer-plugin-kit` | 0.9.0, in `kotlin/versions.properties` |
+| Kotlin | The kit, a Kotlin Multiplatform library (`jvm` and `wasmWasi`), on Maven Central | `com.darkrockstudios.hammer:hammer-plugin-kit` | 1.0.0, in `kotlin/versions.properties` |
 | Kotlin | The Gradle plugin, on Maven Central, which adds the kit at its own version | `com.darkrockstudios.hammer.plugin` (artifact `com.darkrockstudios.hammer:hammer-gradle-plugin`) | The kit's |
 | Rust | The kit crate, on crates.io, whose library is `hammer` | `hammer-plugin-kit` | The SDK's, in `rust/hammer/Cargo.toml` |
 | Rust | `rust/tools/finish.py` | None | None |
@@ -22,8 +22,8 @@ plugin refuses a manifest whose `api` differs.
 
 Every kit is released together under one version, so a plugin author reads one number, and a host API
 change moves every language at once. It's `kitVersion` in `kotlin/versions.properties`, `version` in
-`rust/hammer/Cargo.toml`, and `HAMMER_KIT_VERSION` in `c/include/hammer.h`, and CI fails when they differ. The versions
-stay 0.x until Hammer ships plugins in a release; after that, a new host API version is a new major
+`rust/hammer/Cargo.toml`, and `HAMMER_KIT_VERSION` in `c/include/hammer.h`, and CI fails when they differ.
+Hammer ships plugins in a release, so the kits are at 1.0.0 and a new host API version is a new major
 version.
 
 1. Set the version in `kotlin/versions.properties`, `rust/hammer/Cargo.toml`, and `c/include/hammer.h`,
@@ -57,7 +57,7 @@ an author adds `mavenCentral()` to `pluginManagement`'s repositories and writes 
 
 ```kotlin
 plugins {
-	id("com.darkrockstudios.hammer.plugin") version "0.9.0"
+	id("com.darkrockstudios.hammer.plugin") version "1.0.0"
 }
 ```
 
@@ -67,7 +67,7 @@ Kotlin version it was tested with, since Hammer is tested against one Kotlin/Was
 ## Rust: crates.io
 
 - **The crate** is published as `hammer-plugin-kit`, matching the Kotlin artifact (`hammer` is taken).
-  Its library is named `hammer`, so an author depends on `hammer-plugin-kit = "0.9"` and writes
+  Its library is named `hammer`, so an author depends on `hammer-plugin-kit = "1.0"` and writes
   `use hammer::…`. The `getrandom` feature stays optional. docs.rs builds its documentation.
 - **The build.** A Rust plugin needs the `wasm32-unknown-unknown` target, sometimes `finish.py`, and
   then packing. At first `finish.py` and `tools/package.sh` ship in the GitHub release (below). Later, a

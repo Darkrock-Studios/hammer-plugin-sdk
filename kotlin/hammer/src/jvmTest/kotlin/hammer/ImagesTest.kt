@@ -20,6 +20,45 @@ class ImagesTest {
 	}
 
 	@Test
+	fun `settings after the id name the same image`() {
+		assertEquals(3, parseImageReference("hammer://image/3?w=50"))
+		assertEquals(3, parseImageReference("<hammer://image/3?w=50&align=left>"))
+		assertEquals(3, parseImageReference("hammer://image/3?"))
+		listOf("hammer://image/3?x=%20", "hammer://image/3?w=5 0", "hammer://image/3?w=50#a", "hammer://image/?w=50")
+			.forEach { assertEquals(null, parseImageReference(it), it) }
+	}
+
+	@Test
+	fun `a reference carries a width and a side`() {
+		assertEquals(ImageLayout(), parseImageLayout("hammer://image/3"))
+		assertEquals(ImageLayout(widthPercent = 50), parseImageLayout("hammer://image/3?w=50"))
+		assertEquals(ImageLayout(align = ImageAlign.RIGHT), parseImageLayout("hammer://image/3?align=right"))
+		assertEquals(ImageLayout(100, ImageAlign.LEFT), parseImageLayout("<hammer://image/3?w=100&align=LEFT>"))
+		assertEquals(1, parseImageLayout("hammer://image/3?align=left&w=1").widthPercent)
+	}
+
+	@Test
+	fun `a setting out of range or unknown takes the default`() {
+		listOf(
+			"hammer://image/3?w=0", "hammer://image/3?w=101", "hammer://image/3?w=-5", "hammer://image/3?w=",
+			"hammer://image/3?w=x", "hammer://image/3?w=99999999999999999999", "hammer://image/3?align=center",
+			"hammer://image/3?color=red", "hammer://image/3?w", "hammer://image/3?&&",
+			"hammer://image/x?w=50", "https://example.com/3.png?w=50", "",
+		).forEach { assertEquals(ImageLayout(), parseImageLayout(it), it) }
+		assertEquals(ImageAlign.LEFT, parseImageLayout("hammer://image/3?w=0&align=left").align)
+	}
+
+	@Test
+	fun `a layout writes only what it sets`() {
+		assertEquals("hammer://image/12", imageReference(12, ImageLayout()))
+		assertEquals("hammer://image/12?w=50", imageReference(12, ImageLayout(widthPercent = 50)))
+		val both = ImageLayout(50, ImageAlign.LEFT)
+		assertEquals("hammer://image/12?w=50&align=left", imageReference(12, both))
+		assertEquals(both, parseImageLayout(imageReference(12, both)))
+		assertEquals(setOf(12), findImageIds(imageReference(12, both)))
+	}
+
+	@Test
 	fun `anything else names no image`() {
 		listOf(
 			"https://example.com/3.png", "hammer://scene/3", "hammer://image/", "hammer://image/3x",
