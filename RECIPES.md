@@ -302,7 +302,7 @@ picked. Field types are:
 `on_change = true` on a `bool`, `choice`, `scenes`, or `entity` field calls the action when it changes;
 see [A page that changes as you pick](#a-page-that-changes-as-you-pick).
 
-Every field has a `key` and a `label`, and may have a `hint` and, but for a file, a `default`, its
+Every field but a markdown one has a `key` and a `label`, and may have a `hint` and, but for a file, a `default`, its
 starting value; `required = true` insists on a text that is not blank, at least one scene, or an item
 or file picked. Hammer checks these, an int's bounds, a choice's options, an entity's picks, and a
 file's size and extension before calling. Action fields
@@ -582,7 +582,8 @@ for copying and saving as a note, buttons or not. C writes the same replies with
 
 A field with `onChange = true` calls the action when the user changes it, with the field's key in
 `request.changed`, no button, the page's values as they stand, and its state. Hammer makes none of its
-checks first, and the page takes no edits until the reply comes. A `page` in reply takes the page's
+checks first, and the page takes no edits until the reply comes. A field of several picks calls once,
+when its picker is closed. A `page` in reply takes the page's
 place, starting from its defaults, so pass back what was entered; one replacing the first page keeps
 its Run button. A reply with no `page`, `errors`, or `open` leaves the page as it was. A `markdown`
 field heads a group of fields. Both need Hammer 4.1, which older Hammer refuses (`markdown`) or ignores
@@ -595,12 +596,13 @@ fun word(request: ActionRequest): ActionReply? {
 	if (request.changed == null) return null
 	val pos = request.input["pos"]?.jsonPrimitive?.content
 	val parts = listOf(Field.Option("noun", "Noun"), Field.Option("verb", "Verb"))
+	val genders = listOf(Field.Option("f", "Feminine"), Field.Option("m", "Masculine"))
 	return ActionReply(
 		Page(
 			fields = listOfNotNull(
 				Field.markdown("grammar", "### Grammar"),
 				Field.choice("pos", "Part of speech", parts, default = pos, onChange = true),
-				Field.choice("gender", "Gender", listOf(Field.Option("f", "Feminine"), Field.Option("m", "Masculine"))).takeIf { pos == "noun" },
+				Field.choice("gender", "Gender", genders, default = request.input["gender"]?.jsonPrimitive?.content).takeIf { pos == "noun" },
 			),
 		),
 	)

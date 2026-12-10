@@ -487,4 +487,12 @@ class ActionDriverTest {
 		val bad = Json.decodeFromString(ActionReply.Field.serializer(), """{"key":"a","type":"text","label":"A","on_change":true}""")
 		assertFailsWith<IllegalStateException> { ActionDriver("word", ::word, fields = listOf(bad)).open() }
 	}
+
+	@Test
+	fun `errors about a markdown field are the page's`() {
+		val page = ActionReply(ActionReply.Page(fields = listOf(ActionReply.Field.markdown("intro", "## Grammar"), nameField), buttons = listOf(ActionReply.Button("go", "Go"))))
+		val driver = ActionDriver("word", { request -> if (request.button == "go") ActionReply(errors = mapOf("intro" to "Too short")) else page }).open()
+		driver.fill("name", "Mara").press("go")
+		assertEquals(mapOf("" to "Too short"), driver.errors)
+	}
 }

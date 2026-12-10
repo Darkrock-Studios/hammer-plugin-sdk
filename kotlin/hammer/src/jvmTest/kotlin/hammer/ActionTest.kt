@@ -186,6 +186,14 @@ class ActionTest {
 	}
 
 	@Test
+	fun `an empty label is still written, since Hammer needs one`() {
+		assertEquals(
+			"""{"page":{"fields":[{"key":"q","type":"text","label":""}]}}""",
+			ActionReply(ActionReply.Page(fields = listOf(ActionReply.Field.text("q", "")))).toJson(),
+		)
+	}
+
+	@Test
 	fun `a markdown field and on_change serialize as Hammer reads them`() {
 		val options = listOf(ActionReply.Field.Option("noun", "Noun"))
 		assertEquals(

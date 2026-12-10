@@ -166,8 +166,7 @@ pub struct Field {
     pub key: String,
     #[serde(rename = "type")]
     pub kind: FieldKind,
-    /// Empty only for a `markdown` field, which has none.
-    #[serde(skip_serializing_if = "String::is_empty")]
+    /// Empty for a `markdown` field, which has none and ignores it.
     pub label: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
@@ -530,10 +529,15 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_label_is_still_written_since_hammer_needs_one() {
+        assert_eq!(serde_json::to_value(Field::text("q", "")).unwrap(), json!({"key": "q", "type": "text", "label": ""}));
+    }
+
+    #[test]
     fn markdown_fields_and_on_change_serialize_as_hammer_reads_them() {
         assert_eq!(
             serde_json::to_value(Field::markdown("intro", "## Grammar")).unwrap(),
-            json!({"key": "intro", "type": "markdown", "markdown": "## Grammar"})
+            json!({"key": "intro", "type": "markdown", "label": "", "markdown": "## Grammar"})
         );
         assert_eq!(
             serde_json::to_value(Field::choice("pos", "POS", vec![Choice::new("noun", "Noun")]).on_change()).unwrap(),

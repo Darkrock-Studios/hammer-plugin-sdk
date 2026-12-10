@@ -331,7 +331,7 @@ class ActionDriver(
 		}
 
 		private fun pageErrors(page: ActionReply.Page, errors: Map<String, String>): Map<String, String> {
-			val keys = page.fields.mapTo(HashSet()) { it.key }
+			val keys = page.fields.filter { it.type != "markdown" }.mapTo(HashSet()) { it.key }
 			val (onFields, onPage) = errors.entries.partition { it.key.isNotEmpty() && it.key in keys }
 			val whole = onPage.map { it.value }.filter { it.isNotBlank() }.joinToString("\n")
 			return onFields.associate { it.key to it.value } + listOfNotNull(whole.takeIf { it.isNotEmpty() }?.let { "" to it })

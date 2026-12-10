@@ -204,8 +204,9 @@ class ActionReply(
 		val key: String,
 		/** `text`, `bool`, `int`, `choice`, `scenes`, `entity`, `file`, or `markdown`. */
 		val type: String,
-		/** Empty only for a markdown field, which has none. */
-		val label: String = "",
+		// Null only for a markdown field, which has none; any other writes its label, even an empty one.
+		@SerialName("label")
+		private val labelKey: String? = null,
 		val hint: String? = null,
 		/** For text, not blank; for scenes, not empty; for entity and file, a pick. */
 		val required: Boolean = false,
@@ -240,6 +241,9 @@ class ActionReply(
 		@SerialName("on_change")
 		val onChange: Boolean = false,
 	) {
+		/** Empty for a markdown field. */
+		val label: String get() = labelKey.orEmpty()
+
 		/** Whether the value is a list: by default for scenes, not for an entity. */
 		val multiple: Boolean get() = multipleKey ?: (type == "scenes")
 
