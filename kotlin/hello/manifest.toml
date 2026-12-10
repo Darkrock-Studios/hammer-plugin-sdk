@@ -65,6 +65,19 @@ label = "Writing tip"
 name = "wave"
 label = "Wave"
 
+# A file field needs Hammer 4.1.
+[[actions]]
+name = "read"
+label = "Read a file"
+
+[[actions.field]]
+key = "file"
+type = "file"
+label = "File"
+extensions = ["txt", "md"]
+max_mib = 1
+required = true
+
 [[diagnostics]]
 name = "very"
 label = "Very"

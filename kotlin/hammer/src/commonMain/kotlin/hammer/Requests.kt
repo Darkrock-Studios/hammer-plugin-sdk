@@ -1,16 +1,26 @@
 package hammer
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.buildClassSerialDescriptor
+import kotlinx.serialization.descriptors.element
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import kotlin.io.encoding.Base64
 
 /** A request carrying the plugin's settings: each declared setting's current value. */
@@ -182,23 +192,26 @@ class ActionReply(
 	)
 
 	/**
-	 * A field of a page, made by [text], [bool], [int], [choice], [scenes], or [entity]. Its value comes
-	 * back in the next call's input under [key]: a string for text and choice, a bool, an integer, for
-	 * scenes a list of scene ids (one id or null when not [multiple]), and for entity an [EntityRef] or
-	 * null (a list of them when [multiple]). Hammer checks [required], an int's bounds, a choice's options,
-	 * and that an entity's picks exist and match its filters before calling, unless the button pressed
-	 * skips them.
+	 * A field of a page, made by [text], [bool], [int], [choice], [scenes], [entity], or [file]. Its value
+	 * comes back in the next call's input under [key]: a string for text and choice, a bool, an integer, for
+	 * scenes a list of scene ids (one id or null when not [multiple]), for entity an [EntityRef] or null (a
+	 * list of them when [multiple]), and for file a [PickedFile] or null. Hammer checks [required], an int's
+	 * bounds, a choice's options, that an entity's picks exist and match its filters, and a file's size and
+	 * extension before calling, unless the button pressed skips them. A file field needs Hammer 4.1.
 	 */
 	@Serializable
 	class Field private constructor(
 		val key: String,
-		/** `text`, `bool`, `int`, `choice`, `scenes`, or `entity`. */
+		/** `text`, `bool`, `int`, `choice`, `scenes`, `entity`, or `file`. */
 		val type: String,
 		val label: String,
 		val hint: String? = null,
-		/** For text, not blank; for scenes, not empty; for entity, a pick. */
+		/** For text, not blank; for scenes, not empty; for entity and file, a pick. */
 		val required: Boolean = false,
-		/** The initial value; null for the type's own: false, [min] or 0, the first option, "", or none. */
+		/**
+		 * The initial value; null for the type's own: false, [min] or 0, the first option, "", or none. A
+		 * file field has none.
+		 */
 		val default: JsonElement? = null,
 		val min: Int? = null,
 		val max: Int? = null,
@@ -215,6 +228,11 @@ class ActionReply(
 		// Null for the type's own, which differ: scenes pick a list, an entity one item.
 		@SerialName("multiple")
 		private val multipleKey: Boolean? = null,
+		/** A file's extensions, lowercase and without the dot, such as `zip`; any file when empty. */
+		val extensions: List<String> = emptyList(),
+		/** The largest file a file field takes, in MiB, from 1 to [FILE_MAX_MIB]; null for the default. */
+		@SerialName("max_mib")
+		val maxMib: Int? = null,
 	) {
 		/** Whether the value is a list: by default for scenes, not for an entity. */
 		val multiple: Boolean get() = multipleKey ?: (type == "scenes")
@@ -224,6 +242,12 @@ class ActionReply(
 		class Option(val value: String, val label: String)
 
 		companion object {
+			/** The largest file a file field takes when it does not say. */
+			const val FILE_DEFAULT_MIB = 8
+
+			/** The most a file field's `max_mib` may be. */
+			const val FILE_MAX_MIB = 32
+
 			/** Text, edited as [format] says; [multiline] is for plain text. */
 			fun text(
 				key: String,
@@ -311,6 +335,20 @@ class ActionReply(
 				)
 			}
 
+			/**
+			 * A file the user picks from their device: a [PickedFile], or null until one is picked. The
+			 * picker offers files with one of [extensions] (lowercase, without the dot; any file when
+			 * empty), and Hammer refuses one larger than [maxMib] MiB, from 1 to [FILE_MAX_MIB]. Needs Hammer 4.1.
+			 */
+			fun file(
+				key: String,
+				label: String,
+				hint: String? = null,
+				required: Boolean = false,
+				extensions: List<String> = emptyList(),
+				maxMib: Int? = null,
+			) = Field(key, "file", label, hint, required, extensions = extensions, maxMib = maxMib)
+
 			private fun entityJson(ref: EntityRef): JsonElement = json.encodeToJsonElement(EntityRef.serializer(), ref)
 
 			private fun entityJson(refs: List<EntityRef>): JsonElement = JsonArray(refs.map(::entityJson))
@@ -357,6 +395,56 @@ class ActionReply(
  */
 @Serializable
 data class EntityRef(val kind: String, val id: Int)
+
+/**
+ * A file the user picked in a file field: [key] the field's, [name] without its directory, [extension]
+ * lowercase and without the dot (`""` when it has none), and [size] in bytes. A plugin's input class
+ * reads a file field as `PickedFile?`, or `PickedFile` when it is required; [read] gets its bytes.
+ */
+@Serializable(with = PickedFile.Serializer::class)
+class PickedFile(val key: String, val name: String, val extension: String, val size: Long) {
+	/**
+	 * The file's bytes, which Hammer sends through `action.file` during the action call whose input held
+	 * this file, and not after it. Fails as NotFound outside that call.
+	 */
+	fun read(): ByteArray = callBytes("action.file", buildJsonObject { put("key", key) })
+
+	// Hammer sends all four keys; a value without them, or of other types, is not a picked file.
+	internal object Serializer : KSerializer<PickedFile> {
+		override val descriptor = buildClassSerialDescriptor("hammer.PickedFile") {
+			element<String>("key")
+			element<String>("name")
+			element<String>("extension")
+			element<Long>("size")
+		}
+
+		override fun serialize(encoder: Encoder, value: PickedFile) {
+			val json = encoder as? JsonEncoder ?: throw SerializationException("A picked file is JSON")
+			json.encodeJsonElement(
+				buildJsonObject {
+					put("key", value.key)
+					put("name", value.name)
+					put("extension", value.extension)
+					put("size", value.size)
+				},
+			)
+		}
+
+		override fun deserialize(decoder: Decoder): PickedFile {
+			val element = (decoder as? JsonDecoder ?: throw SerializationException("A picked file is JSON")).decodeJsonElement()
+			val fields = element as? JsonObject
+			fun text(key: String) = (fields?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+			val size = (fields?.get("size") as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toLongOrNull()
+			val key = text("key")
+			val name = text("name")
+			val extension = text("extension")
+			if (key == null || name == null || extension == null || size == null || size < 0) {
+				throw SerializationException("Not a picked file: $element")
+			}
+			return PickedFile(key, name, extension, size)
+		}
+	}
+}
 
 /** What edits a text field: an ordinary text field, or the scene editor's, whose value is markdown. */
 @Serializable

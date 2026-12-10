@@ -44,8 +44,10 @@ data class Operation(
 	val scope: String,
 	/** The input object's fields, which the generated function takes as parameters. */
 	val params: List<Field>,
-	/** Null for an operation whose output is `{}`. */
+	/** Null for an operation whose output is `{}`; [Type.Bytes] for one whose output is bytes. */
 	val output: Type?,
+	/** The side whose `content` a plugin sends or gets as raw bytes after the JSON, or null for neither. */
+	val bytes: BytesSide? = null,
 ) {
 	val segments: List<String> = name.split('.')
 
@@ -53,6 +55,12 @@ data class Operation(
 	val permission: String =
 		if (access == "destructive") "`$name` (by name)" else "`$name` or `$scope:$access`"
 }
+
+/** `"bytes"` in an operation's descriptor. */
+enum class BytesSide { Input, Output }
+
+/** The property a byte-carrying operation's bytes are, in its JSON form. */
+const val CONTENT = "content"
 
 class Api(val operations: List<Operation>, val decls: Map<String, Decl>)
 
@@ -80,13 +88,31 @@ fun readApi(text: String): Api {
 		val input = op.getValue("input").jsonObject
 		val output = op.getValue("output").jsonObject
 		reader.defs = (input["\$defs"]?.jsonObject.orEmpty() + output["\$defs"]?.jsonObject.orEmpty())
+		val name = op.string("name")
+		val bytes = op.stringOrNull("bytes")?.let { side ->
+			BytesSide.entries.find { it.name.lowercase() == side } ?: error("$name has an unknown bytes side $side")
+		}
+		val params = reader.fields(input)
+		if (bytes != null) {
+			val side = if (bytes == BytesSide.Input) params else reader.fields(output)
+			require(side.any { it.name == CONTENT && it.required && it.type == Type.Bytes }) {
+				"$name carries bytes in its ${bytes.name.lowercase()}, which has no required base64 $CONTENT"
+			}
+			// The generated function returns the bytes alone.
+			require(bytes == BytesSide.Input || side.size == 1) { "$name's bytes output has more than $CONTENT" }
+		}
 		Operation(
-			name = op.string("name"),
+			name = name,
 			description = op.string("description"),
 			access = op.string("access"),
 			scope = op.string("scope"),
-			params = reader.fields(input),
-			output = if (output.isEmptyObject()) null else reader.type(output),
+			params = params,
+			output = when {
+				bytes == BytesSide.Output -> Type.Bytes
+				output.isEmptyObject() -> null
+				else -> reader.type(output)
+			},
+			bytes = bytes,
 		)
 	}
 	return Api(operations, decls)

@@ -1,0 +1,20 @@
+# How every kit reads a file field's value: each case is the value as JSON, a tab, and what the kit reads:
+# none for null, invalid for a value that is not a picked file, or the file's key, extension, and size,
+# separated by spaces, with - for an empty extension. Hammer sends every key; the bytes come from
+# action.file. The Kotlin, Rust, and C kits' tests all read this file.
+
+{"key":"book","name":"Book One.zip","extension":"zip","size":4}	book zip 4
+{"size":3,"extension":"md","name":"a.md","key":"notes","more":[1,{"x":"}"}]}	notes md 3
+{"key":"f","name":"README","extension":"","size":0}	f - 0
+{"key":"f","name":"Say \"hi\".bin","extension":"bin","size":33554432}	f bin 33554432
+null	none
+{"key":"f","name":"a.md","extension":"md"}	invalid
+{"key":"f","name":"a.md","size":1}	invalid
+{"key":"f","extension":"md","size":1}	invalid
+{"name":"a.md","extension":"md","size":1}	invalid
+{"key":"f","name":"a.md","extension":"md","size":-1}	invalid
+{"key":"f","name":"a.md","extension":"md","size":1.5}	invalid
+{"key":"f","name":"a.md","extension":"md","size":"1"}	invalid
+{"key":1,"name":"a.md","extension":"md","size":1}	invalid
+"a.md"	invalid
+[]	invalid

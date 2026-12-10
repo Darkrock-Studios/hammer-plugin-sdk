@@ -92,6 +92,24 @@ public data class Backups(
 /**
  * A value this kit doesn't know, from a later Hammer, reads as [Unknown].
  */
+@Serializable(with = BytesSide.Serializer::class)
+public enum class BytesSide(
+	/**
+	 * What Hammer calls it; empty for [Unknown].
+	 */
+	public val `value`: String,
+) {
+	Input("input"),
+	Output("output"),
+	Unknown(""),
+	;
+
+	internal object Serializer : OperationEnumSerializer<BytesSide>("hammer.ops.BytesSide", BytesSide.entries, BytesSide.Unknown, { it.value })
+}
+
+/**
+ * A value this kit doesn't know, from a later Hammer, reads as [Unknown].
+ */
 @Serializable(with = Cadence.Serializer::class)
 public enum class Cadence(
 	/**
@@ -489,6 +507,10 @@ public data class OperationDescriptor(
 	public val scope: OperationScope = OperationScope.Content,
 	public val input: Map<String, JsonElement> = emptyMap(),
 	public val output: Map<String, JsonElement> = emptyMap(),
+	/**
+	 * The side whose `content` a plugin sends or gets raw, after the dispatch message; left out for neither.
+	 */
+	public val bytes: BytesSide? = null,
 )
 
 @Serializable

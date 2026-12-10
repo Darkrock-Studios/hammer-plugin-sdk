@@ -8,6 +8,15 @@ interface HammerHost {
 	/** Hammer's reply JSON to [request], `{"operation": ..., "input": ...}`. */
 	fun dispatch(request: String): String
 
+	/**
+	 * Hammer's reply to [request] sent with [body] after it, or with none when null: the reply's JSON and
+	 * the bytes after it, null when it has none. A host that cannot send a body only answers one without.
+	 */
+	fun dispatchBytes(request: String, body: ByteArray?): BytesReply {
+		check(body == null) { "This Hammer host cannot send bytes" }
+		return BytesReply(dispatch(request), null)
+	}
+
 	fun cacheGet(key: ByteArray): ByteArray?
 
 	/** Stores [value] under [key]; an empty value removes it. */
@@ -27,6 +36,9 @@ interface HammerHost {
 	 */
 	fun serverRequest(request: String, body: ByteArray?): String? = null
 }
+
+/** A reply to [HammerHost.dispatchBytes]: its JSON, and the bytes after it, or null when it has none. */
+class BytesReply(val json: String, val body: ByteArray?)
 
 enum class LogLevel { Info, Warn, Error }
 

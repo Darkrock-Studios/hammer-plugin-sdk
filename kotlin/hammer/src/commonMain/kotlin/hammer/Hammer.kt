@@ -35,12 +35,29 @@ fun callJsonText(operation: String, input: JsonElement): String {
 	return outputText(reply) ?: parseReply(reply).toString()
 }
 
-private fun dispatch(operation: String, input: JsonElement): String = host.dispatch(
-	buildJsonObject {
-		put("operation", operation)
-		put("input", input)
-	}.toString(),
-)
+/**
+ * Runs a Hammer operation whose output is bytes, such as `image.bytes`: the bytes Hammer sends after its
+ * reply, or [OperationException].
+ */
+fun callBytes(operation: String, input: JsonElement): ByteArray {
+	val reply = host.dispatchBytes(request(operation, input), null)
+	parseReply(reply.json)
+	return reply.body ?: throw OperationException("Failed", "$operation sent no bytes")
+}
+
+/**
+ * Runs a Hammer operation that takes bytes, such as `image.add.bytes`, sending [bytes] after the request
+ * in place of the input's `content`: its output, or [OperationException].
+ */
+fun callJson(operation: String, input: JsonElement, bytes: ByteArray): JsonElement =
+	parseReply(host.dispatchBytes(request(operation, input), bytes).json)
+
+private fun dispatch(operation: String, input: JsonElement): String = host.dispatch(request(operation, input))
+
+private fun request(operation: String, input: JsonElement): String = buildJsonObject {
+	put("operation", operation)
+	put("input", input)
+}.toString()
 
 /**
  * The output in [reply] when it succeeded, without parsing it. A reply has one key, so the output runs

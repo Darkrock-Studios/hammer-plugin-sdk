@@ -4,6 +4,7 @@
 package hammer.ops
 
 import hammer.Base64Bytes
+import hammer.callBytes
 import hammer.operation
 import hammer.operationValue
 import kotlin.Boolean
@@ -457,6 +458,16 @@ public object IdeaOperations {
 
 public object ImageOperations {
 	/**
+	 * The `image.add` operations.
+	 */
+	public val add: ImageAddOperations = ImageAddOperations
+
+	/**
+	 * The `image.replace` operations.
+	 */
+	public val replace: ImageReplaceOperations = ImageReplaceOperations
+
+	/**
 	 * Add an image to a project. The extension is jpg, jpeg, png, webp, or svg, and must match the image.
 	 *
 	 * Needs `image.add` or `content:write` in the manifest's `[permissions]`.
@@ -472,6 +483,16 @@ public object ImageOperations {
 		put("name", operationValue(name))
 		put("extension", operationValue(extension))
 		put("content", operationValue(content, Base64Bytes))
+	})
+
+	/**
+	 * One image's bytes. A plugin gets them raw after the reply.
+	 *
+	 * Needs `image.bytes` or `content:read` in the manifest's `[permissions]`.
+	 */
+	public fun bytes(project: String, id: Int): ByteArray = callBytes("image.bytes", buildJsonObject {
+		put("project", operationValue(project))
+		put("id", operationValue(id))
 	})
 
 	/**
@@ -536,6 +557,44 @@ public object ImageOperations {
 		put("extension", operationValue(extension))
 		put("content", operationValue(content, Base64Bytes))
 	})
+}
+
+public object ImageAddOperations {
+	/**
+	 * Add an image to a project, a plugin sending its bytes raw after the request. The extension is jpg, jpeg, png, webp, or svg, and must match the image.
+	 *
+	 * Needs `image.add.bytes` or `content:write` in the manifest's `[permissions]`.
+	 * @param extension One of [ImageFormat.ALLOWED_EXTENSIONS].
+	 */
+	public fun bytes(
+		project: String,
+		name: String,
+		extension: String,
+		content: ByteArray,
+	): ImageSummary = operation("image.add.bytes", buildJsonObject {
+		put("project", operationValue(project))
+		put("name", operationValue(name))
+		put("extension", operationValue(extension))
+	}, content)
+}
+
+public object ImageReplaceOperations {
+	/**
+	 * Replace an image's bytes, keeping its id, a plugin sending them raw after the request, so everything that uses it shows the new image. The extension is jpg, jpeg, png, webp, or svg, and must match the image.
+	 *
+	 * Needs `image.replace.bytes` or `content:write` in the manifest's `[permissions]`.
+	 * @param extension One of [ImageFormat.ALLOWED_EXTENSIONS]; it may differ from the image's current one.
+	 */
+	public fun bytes(
+		project: String,
+		id: Int,
+		extension: String,
+		content: ByteArray,
+	): ImageSummary = operation("image.replace.bytes", buildJsonObject {
+		put("project", operationValue(project))
+		put("id", operationValue(id))
+		put("extension", operationValue(extension))
+	}, content)
 }
 
 public object NoteOperations {

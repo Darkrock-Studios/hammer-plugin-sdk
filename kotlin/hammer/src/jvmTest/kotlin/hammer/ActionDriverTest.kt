@@ -2,6 +2,7 @@ package hammer
 
 import java.nio.file.Files
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -249,6 +250,99 @@ class ActionDriverTest {
 		refused(parsed("""{"key":"a","type":"entity","label":"A","multiple":true,"default":{"kind":"entry","id":1}}"""))
 		refused(parsed("""{"key":"a","type":"entity","label":"A","default":{"kind":"entry"}}"""))
 		ActionDriver("meet", { null }, fields = listOf(ActionReply.Field.entity("a", "A", entryTypes = listOf("person")))).open()
+	}
+
+	@Serializable
+	class Upload(val book: PickedFile? = null, val notes: PickedFile? = null)
+
+	@Test
+	fun `file fields start empty, and Hammer checks a pick's size and extension`() {
+		val fields = listOf(
+			ActionReply.Field.file("book", "Book", required = true, extensions = listOf("zip"), maxMib = 1),
+			ActionReply.Field.file("notes", "Notes"),
+		)
+		var got: Upload? = null
+		var read: ByteArray? = null
+		val driver = ActionDriver("upload", { request ->
+			got = request.input<Upload>()
+			read = got?.book?.read()
+			null
+		}, fields = fields).open()
+		assertEquals(mapOf("book" to JsonNull, "notes" to JsonNull), driver.values)
+
+		driver.run()
+		assertEquals(mapOf("book" to "Required"), driver.errors)
+		driver.fill("book", "Book.txt", "x".encodeToByteArray()).run()
+		assertEquals(mapOf("book" to "Not one of its extensions"), driver.errors)
+		driver.fill("book", "Book.ZIP", ByteArray(1024 * 1024 + 1)).run()
+		assertEquals(mapOf("book" to "Larger than 1 MiB"), driver.errors)
+		fun file(key: String, name: String, extension: String, size: Int) =
+			buildJsonObject { put("key", key); put("name", name); put("extension", extension); put("size", size) }
+		driver.fill("book", file("book", "Book.zip", "zip", 1)).run()
+		assertEquals(mapOf("book" to "Not a file"), driver.errors, "no bytes were picked")
+		driver.fill("book", buildJsonObject { put("name", "Book.zip"); put("extension", "zip"); put("size", 1) }).run()
+		assertEquals(mapOf("book" to "Not a file"), driver.errors)
+
+		val bytes = byteArrayOf(80, 75, 0, 4)
+		driver.fill("book", "Book One.ZIP", bytes).run()
+		assertTrue(driver.ended)
+		val book = got?.book!!
+		assertEquals(listOf("book", "Book One.ZIP", "zip", "4"), listOf(book.key, book.name, book.extension, book.size.toString()))
+		assertContentEquals(bytes, read)
+		assertNull(got?.notes)
+		assertEquals(file("book", "Book One.ZIP", "zip", 4), driver.requests.single().input["book"])
+	}
+
+	@Test
+	fun `a picked file is read only during the call it was picked for`() {
+		var picked: PickedFile? = null
+		val failures = mutableListOf<String>()
+		host = FakeHammerHost(mapOf("scene.read" to { _ -> buildJsonObject { put("markdown", "Rain.") } }))
+		val driver = ActionDriver("upload", { request ->
+			picked = request.input<Upload>().notes
+			fun kind(input: JsonObject, bytes: ByteArray? = null) = try {
+				if (bytes == null) callBytes("action.file", input) else callJson("action.file", input, bytes)
+				"read"
+			} catch (e: OperationException) {
+				e.kind
+			}
+			failures += kind(buildJsonObject { put("key", "book") })
+			failures += kind(buildJsonObject { put("key", "notes") }, byteArrayOf())
+			failures += kind(JsonObject(emptyMap()))
+			failures += call<JsonObject>("scene.read", JsonObject(emptyMap())).toString()
+			null
+		}, fields = listOf(ActionReply.Field.file("book", "Book"), ActionReply.Field.file("notes", "Notes"))).open()
+		driver.fill("notes", "a.md", byteArrayOf(7)).run()
+		assertEquals(listOf("NotFound", "InvalidInput", "InvalidInput", """{"markdown":"Rain."}"""), failures)
+		assertEquals("NotFound", assertFailsWith<OperationException> { picked!!.read() }.kind)
+	}
+
+	@Test
+	fun `a resumed run comes back without its files`() {
+		val page = ActionReply.Page(
+			fields = listOf(ActionReply.Field.text("name", "Name"), ActionReply.Field.file("book", "Book")),
+			buttons = listOf(ActionReply.Button("go", "Go")),
+		)
+		val driver = ActionDriver("resume", { ActionReply(page) }).open()
+		driver.fill("name", "Mara").fill("book", "a.md", byteArrayOf(1)).resume()
+		assertEquals(mapOf("name" to JsonPrimitive("Mara"), "book" to JsonNull), driver.values)
+	}
+
+	@Test
+	fun `Hammer refuses a file field it cannot show`() {
+		fun refused(field: ActionReply.Field) = assertFailsWith<IllegalStateException> { ActionDriver("up", { null }, fields = listOf(field)).open() }
+		fun parsed(text: String) = json.decodeFromString(ActionReply.Field.serializer(), text)
+		refused(ActionReply.Field.file("f", "F", extensions = listOf(".zip")))
+		refused(ActionReply.Field.file("f", "F", extensions = listOf("ZIP")))
+		refused(ActionReply.Field.file("f", "F", maxMib = 0))
+		refused(ActionReply.Field.file("f", "F", maxMib = ActionReply.Field.FILE_MAX_MIB + 1))
+		refused(parsed("""{"key":"f","type":"file","label":"F","default":"a"}"""))
+		refused(parsed("""{"key":"f","type":"file","label":"F","multiple":true}"""))
+		val field = parsed("""{"key":"f","type":"file","label":"F","extensions":["md","txt"],"max_mib":32,"required":true}""")
+		assertEquals(listOf("md", "txt"), field.extensions)
+		assertEquals(32, field.maxMib)
+		assertFalse(field.multiple)
+		ActionDriver("up", { null }, fields = listOf(field)).open()
 	}
 
 	@Test

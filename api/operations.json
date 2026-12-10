@@ -1922,6 +1922,105 @@
             }
         },
         {
+            "name": "image.add.bytes",
+            "description": "Add an image to a project, a plugin sending its bytes raw after the request. The extension is jpg, jpeg, png, webp, or svg, and must match the image.",
+            "access": "write",
+            "scope": "content",
+            "input": {
+                "type": "object",
+                "properties": {
+                    "project": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "extension": {
+                        "type": "string",
+                        "description": "One of [ImageFormat.ALLOWED_EXTENSIONS]."
+                    },
+                    "content": {
+                        "type": "string",
+                        "contentEncoding": "base64"
+                    }
+                },
+                "required": [
+                    "project",
+                    "name",
+                    "extension",
+                    "content"
+                ],
+                "additionalProperties": false,
+                "x-name": "ImageAddInput"
+            },
+            "output": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "extension": {
+                        "type": "string",
+                        "description": "One of [ImageFormat.ALLOWED_EXTENSIONS]."
+                    },
+                    "inUse": {
+                        "type": "boolean",
+                        "description": "Whether an entry or a text in the project uses the image."
+                    }
+                },
+                "required": [
+                    "id",
+                    "name",
+                    "extension",
+                    "inUse"
+                ],
+                "additionalProperties": false,
+                "x-name": "ImageSummary"
+            },
+            "bytes": "input"
+        },
+        {
+            "name": "image.bytes",
+            "description": "One image's bytes. A plugin gets them raw after the reply.",
+            "access": "read",
+            "scope": "content",
+            "input": {
+                "type": "object",
+                "properties": {
+                    "project": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "project",
+                    "id"
+                ],
+                "additionalProperties": false,
+                "x-name": "ProjectItemInput"
+            },
+            "output": {
+                "type": "object",
+                "properties": {
+                    "content": {
+                        "type": "string",
+                        "contentEncoding": "base64"
+                    }
+                },
+                "required": [
+                    "content"
+                ],
+                "additionalProperties": false,
+                "x-name": "ImageBytes"
+            },
+            "bytes": "output"
+        },
+        {
             "name": "image.delete",
             "description": "Delete an image for good, first taking it out of every entry and text that uses it, and the project cover.",
             "access": "destructive",
@@ -2226,6 +2325,67 @@
                 "additionalProperties": false,
                 "x-name": "ImageSummary"
             }
+        },
+        {
+            "name": "image.replace.bytes",
+            "description": "Replace an image's bytes, keeping its id, a plugin sending them raw after the request, so everything that uses it shows the new image. The extension is jpg, jpeg, png, webp, or svg, and must match the image.",
+            "access": "write",
+            "scope": "content",
+            "input": {
+                "type": "object",
+                "properties": {
+                    "project": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "integer"
+                    },
+                    "extension": {
+                        "type": "string",
+                        "description": "One of [ImageFormat.ALLOWED_EXTENSIONS]; it may differ from the image's current one."
+                    },
+                    "content": {
+                        "type": "string",
+                        "contentEncoding": "base64"
+                    }
+                },
+                "required": [
+                    "project",
+                    "id",
+                    "extension",
+                    "content"
+                ],
+                "additionalProperties": false,
+                "x-name": "ImageReplaceInput"
+            },
+            "output": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "extension": {
+                        "type": "string",
+                        "description": "One of [ImageFormat.ALLOWED_EXTENSIONS]."
+                    },
+                    "inUse": {
+                        "type": "boolean",
+                        "description": "Whether an entry or a text in the project uses the image."
+                    }
+                },
+                "required": [
+                    "id",
+                    "name",
+                    "extension",
+                    "inUse"
+                ],
+                "additionalProperties": false,
+                "x-name": "ImageSummary"
+            },
+            "bytes": "input"
         },
         {
             "name": "note.create",
@@ -2583,6 +2743,22 @@
                                 "output": {
                                     "type": "object",
                                     "additionalProperties": {}
+                                },
+                                "bytes": {
+                                    "anyOf": [
+                                        {
+                                            "type": "string",
+                                            "enum": [
+                                                "input",
+                                                "output"
+                                            ],
+                                            "x-name": "BytesSide"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ],
+                                    "description": "The side whose `content` a plugin sends or gets raw, after the dispatch message; left out for neither."
                                 }
                             },
                             "required": [

@@ -23,6 +23,8 @@ pub mod action;
 pub mod base64;
 pub mod diagnose;
 pub mod export;
+#[cfg(test)]
+mod host_tests;
 pub mod http;
 pub mod images;
 pub mod ops;
@@ -40,12 +42,11 @@ pub const CACHE_MAX_KEY: usize = 1024;
 pub const CACHE_MAX_VALUE: usize = 1024 * 1024;
 
 // Extism's kernel keeps the call's input, output, and any memory passed to or from Hammer. Offsets are
-// into the kernel's memory, not the module's.
+// into the kernel's memory, not the module's. Tests swap the kernel's memory and hammer_dispatch for
+// host_tests' fakes.
+#[cfg(not(test))]
 #[link(wasm_import_module = "extism:host/env")]
 unsafe extern "C" {
-    fn input_length() -> u64;
-    fn input_load_u8(index: u64) -> u8;
-    fn input_load_u64(index: u64) -> u64;
     fn alloc(length: u64) -> u64;
     fn free(offset: u64);
     fn length(offset: u64) -> u64;
@@ -53,6 +54,16 @@ unsafe extern "C" {
     fn load_u64(offset: u64) -> u64;
     fn store_u8(offset: u64, value: u8);
     fn store_u64(offset: u64, value: u64);
+}
+
+#[cfg(test)]
+use host_tests::kernel::{alloc, free, hammer_dispatch, length, load_u8, load_u64, store_u8, store_u64};
+
+#[link(wasm_import_module = "extism:host/env")]
+unsafe extern "C" {
+    fn input_length() -> u64;
+    fn input_load_u8(index: u64) -> u8;
+    fn input_load_u64(index: u64) -> u64;
     fn output_set(offset: u64, length: u64);
     fn error_set(offset: u64);
     fn log_debug(offset: u64);
@@ -61,9 +72,14 @@ unsafe extern "C" {
     fn log_error(offset: u64);
 }
 
+#[cfg(not(test))]
 #[link(wasm_import_module = "extism:host/user")]
 unsafe extern "C" {
     fn hammer_dispatch(request: u64) -> u64;
+}
+
+#[link(wasm_import_module = "extism:host/user")]
+unsafe extern "C" {
     fn hammer_cache_get(key: u64) -> u64;
     fn hammer_cache_set(key: u64, value: u64);
     fn hammer_progress(report: u64);
@@ -71,36 +87,74 @@ unsafe extern "C" {
 }
 
 fn to_kernel(bytes: &[u8]) -> u64 {
+    to_kernel_parts(&[bytes])
+}
+
+/// One kernel allocation holding `parts` one after another.
+fn to_kernel_parts(parts: &[&[u8]]) -> u64 {
     unsafe {
-        let offset = alloc(bytes.len() as u64);
-        let mut chunks = bytes.chunks_exact(8);
+        let offset = alloc(parts.iter().map(|part| part.len() as u64).sum());
         let mut at = offset;
-        for chunk in &mut chunks {
-            store_u64(at, u64::from_le_bytes(chunk.try_into().unwrap()));
-            at += 8;
-        }
-        for &byte in chunks.remainder() {
-            store_u8(at, byte);
-            at += 1;
+        for part in parts {
+            let mut chunks = part.chunks_exact(8);
+            for chunk in &mut chunks {
+                store_u64(at, u64::from_le_bytes(chunk.try_into().unwrap()));
+                at += 8;
+            }
+            for &byte in chunks.remainder() {
+                store_u8(at, byte);
+                at += 1;
+            }
         }
         offset
     }
 }
 
 fn from_kernel(offset: u64) -> Vec<u8> {
+    from_kernel_range(offset, 0, unsafe { length(offset) })
+}
+
+/// The bytes from `start` up to `end` of the kernel memory at `offset`.
+fn from_kernel_range(offset: u64, start: u64, end: u64) -> Vec<u8> {
     unsafe {
-        let size = length(offset) as usize;
-        let mut bytes = Vec::with_capacity(size);
-        let mut at = 0;
-        while at + 8 <= size {
-            bytes.extend_from_slice(&load_u64(offset + at as u64).to_le_bytes());
+        let mut bytes = Vec::with_capacity((end - start) as usize);
+        let mut at = start;
+        while at + 8 <= end {
+            bytes.extend_from_slice(&load_u64(offset + at).to_le_bytes());
             at += 8;
         }
-        while at < size {
-            bytes.push(load_u8(offset + at as u64));
+        while at < end {
+            bytes.push(load_u8(offset + at));
             at += 1;
         }
         bytes
+    }
+}
+
+/// A dispatch message at `offset` as its JSON and, after its first 0x00, its body: none when it has no
+/// 0x00. JSON never holds a raw 0x00, so the first one ends it.
+fn message_from_kernel(offset: u64) -> (Vec<u8>, Option<Vec<u8>>) {
+    let size = unsafe { length(offset) };
+    let mut at = 0;
+    let zero = loop {
+        if at + 8 <= size {
+            let word = unsafe { load_u64(offset + at) }.to_le_bytes();
+            match word.iter().position(|&byte| byte == 0) {
+                Some(i) => break Some(at + i as u64),
+                None => at += 8,
+            }
+        } else if at < size {
+            if unsafe { load_u8(offset + at) } == 0 {
+                break Some(at);
+            }
+            at += 1;
+        } else {
+            break None;
+        }
+    };
+    match zero {
+        Some(zero) => (from_kernel_range(offset, 0, zero), Some(from_kernel_range(offset, zero + 1, size))),
+        None => (from_kernel_range(offset, 0, size), None),
     }
 }
 
@@ -170,17 +224,53 @@ struct ReplyError {
 /// `call::<Tree>("scene.tree", &json!({"project": name}))`. A failure's message starts with its kind:
 /// NotFound, InvalidInput, PermissionDenied, or Failed.
 pub fn call<T: DeserializeOwned>(operation: &str, input: &impl Serialize) -> Result<T> {
+    let reply = dispatch(&[&request(operation, input)?]);
+    let json = from_kernel(reply);
+    unsafe { free(reply) };
+    output(&json)
+}
+
+/// Runs an operation whose output is bytes, one whose descriptor says `"bytes": "output"` such as
+/// `image.bytes`, and returns them. Hammer sends them raw after its reply instead of as base64.
+/// Failures are as [call]'s.
+pub fn call_bytes(operation: &str, input: &impl Serialize) -> Result<Vec<u8>> {
+    let reply = dispatch(&[&request(operation, input)?]);
+    let (json, body) = message_from_kernel(reply);
+    unsafe { free(reply) };
+    output::<serde::de::IgnoredAny>(&json)?;
+    body.ok_or_else(|| format!("Failed: Hammer sent no bytes for {operation}").into())
+}
+
+/// Runs an operation that takes bytes, one whose descriptor says `"bytes": "input"` such as
+/// `image.add.bytes`: `input` leaves out `content`, and `bytes` go raw after it instead of as base64.
+/// Failures are as [call]'s.
+pub fn call_with_bytes<T: DeserializeOwned>(operation: &str, input: &impl Serialize, bytes: &[u8]) -> Result<T> {
+    let reply = dispatch(&[&request(operation, input)?, &[0], bytes]);
+    let json = from_kernel(reply);
+    unsafe { free(reply) };
+    output(&json)
+}
+
+fn request(operation: &str, input: &impl Serialize) -> Result<Vec<u8>> {
     #[derive(Serialize)]
     struct Request<'a, I> {
         operation: &'a str,
         input: &'a I,
     }
-    let request = to_kernel(&serde_json::to_vec(&Request { operation, input })?);
+    Ok(serde_json::to_vec(&Request { operation, input })?)
+}
+
+/// Sends the message made of `parts` to Hammer, returning the reply's offset.
+fn dispatch(parts: &[&[u8]]) -> u64 {
+    let request = to_kernel_parts(parts);
     let reply = unsafe { hammer_dispatch(request) };
     unsafe { free(request) };
-    let bytes = from_kernel(reply);
-    unsafe { free(reply) };
-    let reply: Reply = serde_json::from_slice(&bytes)?;
+    reply
+}
+
+/// A reply's output, or its error.
+fn output<T: DeserializeOwned>(json: &[u8]) -> Result<T> {
+    let reply: Reply = serde_json::from_slice(json)?;
     match reply.error {
         Some(error) => Err(format!("{}: {}", error.kind, error.message).into()),
         // An output of null is still a success.

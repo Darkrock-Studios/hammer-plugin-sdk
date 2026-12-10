@@ -116,6 +116,17 @@ class HelloTest {
 	}
 
 	@Test
+	fun `reading a file counts its words, and Hammer refuses one it should not take`() {
+		val read = driver("read", ::readFile).open()
+		read.run()
+		assertEquals(mapOf("file" to "Required"), read.errors)
+		read.fill("file", "notes.pdf", byteArrayOf(1)).run()
+		assertEquals(mapOf("file" to "Not one of its extensions"), read.errors)
+		read.fill("file", "Notes.MD", "Rain on the\nsea.".encodeToByteArray()).run()
+		assertEquals("# Notes.MD\n16 bytes, 4 words.\n", read.page?.markdown)
+	}
+
+	@Test
 	fun `a tip comes from the packaged tips`() {
 		assert(tip().message in java.io.File("resources/tips.txt").readLines())
 	}

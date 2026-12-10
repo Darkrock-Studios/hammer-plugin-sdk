@@ -34,7 +34,7 @@ A plugin is a `.hammerplugin` package: `manifest.toml`, the compiled module, and
 
    ```kotlin
    plugins {
-   	id("com.darkrockstudios.hammer.plugin") version "1.0.0"
+   	id("com.darkrockstudios.hammer.plugin") version "1.1.0"
    }
    ```
 
@@ -296,10 +296,12 @@ picked. Field types are:
 | `choice` | The picked option's `value` | `options`, a list of `{ value, label }` |
 | `scenes` | A list of scene ids, picked from the project's tree | `multiple = false` for one id, or null |
 | `entity` | An item picked by name, `{ kind, id }`, or null | `kinds`, `entry_types`, `tags`; `multiple = true` for a list |
+| `file` | A file from the user's device, `{ key, name, extension, size }`, or null; needs Hammer 4.1 | `extensions`, `max_mib`; see [Reading a file the user picks](#reading-a-file-the-user-picks) |
 
-Every field has a `key` and a `label`, and may have a `hint` and a `default`, its starting value;
-`required = true` insists on a text that is not blank, at least one scene, or an item picked. Hammer
-checks these, an int's bounds, a choice's options, and an entity's picks before calling. Action fields
+Every field has a `key` and a `label`, and may have a `hint` and, but for a file, a `default`, its
+starting value; `required = true` insists on a text that is not blank, at least one scene, or an item
+or file picked. Hammer checks these, an int's bounds, a choice's options, an entity's picks, and a
+file's size and extension before calling. Action fields
 say `text` where settings say `string`.
 
 A long action calls `progress`, which Hammer shows with a Stop button; when the user stops it, the call
@@ -392,6 +394,66 @@ empty reads as `EntityRef?`, and one with `multiple` as `List<EntityRef>`. On a 
 `Field.entity("who", "Character", kinds = listOf("entry"), entryTypes = listOf("person"), default = here)`
 makes the same field, starting with `here` picked. C reads a pick with `hammer_input_entity`, and each
 of a list's with `hammer_entity_read`; Rust reads one into `hammer::action::EntityRef`.
+
+## Reading a file the user picks
+
+A `file` field asks the user to pick a file from their device, and needs Hammer 4.1 or later: a Hammer
+before 4.1 refuses to install a plugin whose manifest has one, saying the field has unknown type
+`file`. A plugin that only puts one on a page it replies with installs there, but that page fails to
+show, so give such a plugin a file field in its manifest too, or say in its description which Hammer it
+needs. Plugins without one still run on Hammer 4.0.
+
+`extensions` limits the picker to files with those extensions, lowercase and without the dot; without
+it, any file can be picked. `max_mib` is the largest file taken, in MiB, from 1 to 32, and 8 when left
+out. Hammer refuses a file too large or of another extension when it is picked, showing why under the
+field, and checks `required` before calling. A file field has no `default`, and picks one file.
+
+The value is null until a file is picked, then
+`{ "key": "file", "name": "Notes.md", "extension": "md", "size": 16 }`: the field's key, the file's
+name without its folder, its extension in lowercase (`""` when it has none), and its size in bytes. Read
+it into a `PickedFile`, whose `read()` gives the bytes, raw rather than as base64, through `action.file`:
+
+```toml
+# A file field needs Hammer 4.1.
+[[actions]]
+name = "read"
+label = "Read a file"
+
+[[actions.field]]
+key = "file"
+type = "file"
+label = "File"
+extensions = ["txt", "md"]
+max_mib = 1
+required = true
+```
+
+```kotlin
+@Serializable
+class ReadInput(val file: PickedFile)
+
+// The field is required, so Run never calls without a file.
+fun readFile(request: ActionRequest): ActionReply {
+	val file = request.input<ReadInput>().file
+	val words = file.read().decodeToString().split(' ', '\n', '\t').count { it.isNotBlank() }
+	return ActionReply.document("# ${file.name}\n${file.size} bytes, $words words.\n")
+}
+```
+
+The file can be read in the call from the page it is on, and only that call: the next page starts its
+own fields empty, and a run kept with `keep = true` comes back with its file fields empty. So act on a
+file in the call that receives it, keeping what later pages need in their `state` (up to 1 MiB) or the
+cache. `size` comes first, so a plugin can decide before reading; reading a large file needs
+`limits.memory` raised to hold it. Hammer passes the bytes through memory it caps by the device's: on
+desktop a 32 MiB file fits, but on a typical Android phone about 16 MiB is the most, and Hammer refuses
+a larger file when it is picked, so the default 8 MiB is the size to keep for a plugin meant for phones too.
+
+On a page, `Field.file("file", "File", required = true, extensions = listOf("txt", "md"), maxMib = 1)`
+makes the same field. In a JVM test, `ActionDriver.fill("file", "Notes.md", bytes)` picks a file, and
+Hammer's checks of its size and extension run on Run. Rust has `Field::file` with `.extensions(&["md"])` and `.max_mib(1)`, reads the
+value into `hammer::action::PickedFile`, and its `read()` gives the bytes. C sets
+`.type = HAMMER_FIELD_FILE` with `.extensions`, `.extension_count`, and `.max_mib`, reads a pick with
+`hammer_input_file`, and its bytes with `hammer_file_bytes`.
 
 ## Images in a scene
 
@@ -668,6 +730,18 @@ page: `ActionReply(errors = mapOf("" to e.message.orEmpty()))`. The manifest's
 
 The plugin's cache, `cacheGet` and `cacheSet`, keeps bytes between calls and runs, such as results
 worth not working out again; Hammer may drop any of it at any time.
+
+### Raw bytes
+
+Operations whose `ops.list` entry has `"bytes"` carry a file's bytes raw rather than as base64 in JSON,
+which saves a third of the size and the work of encoding: `Hammer.image.bytes(project, id)` gives an
+image's bytes, and `Hammer.image.add.bytes` and `Hammer.image.replace.bytes` take them, as `image.add`
+and `image.replace` do theirs in base64. They need Hammer 4.1, and a Hammer before it fails them as
+NotFound, so a plugin for both checks `Hammer.ops.list()` for the name and otherwise uses `image.get`,
+`image.add`, or `image.replace`. `callBytes(operation, input)` and `callJson(operation, input, bytes)`
+run others by name. Rust has `hammer::call_bytes` and `hammer::call_with_bytes`; C has
+`hammer_image_bytes`, `hammer_image_add_bytes`, and `hammer_image_replace_bytes` in `hammer_image.h`, and
+`hammer_call_with_bytes` and `hammer_reply_read` for others.
 
 ## Your sync server's services
 
