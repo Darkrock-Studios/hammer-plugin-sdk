@@ -128,7 +128,7 @@ class ActionRequest(
 	val context: Context = Context(),
 	/** The id of the button pressed; null on the first call, which opens the action or runs the manifest's fields. */
 	val button: String? = null,
-	/** Reserved for fields that call the action when they change; always null. */
+	/** The key of the `on_change` field whose change made this call; null for any other. Needs Hammer 4.1. */
 	val changed: String? = null,
 	/** The last page's [ActionReply.Page.state], as it was written; null on the first call. See [state]. */
 	val state: JsonElement? = null,
@@ -202,9 +202,10 @@ class ActionReply(
 	@Serializable
 	class Field private constructor(
 		val key: String,
-		/** `text`, `bool`, `int`, `choice`, `scenes`, `entity`, or `file`. */
+		/** `text`, `bool`, `int`, `choice`, `scenes`, `entity`, `file`, or `markdown`. */
 		val type: String,
-		val label: String,
+		/** Empty only for a markdown field, which has none. */
+		val label: String = "",
 		val hint: String? = null,
 		/** For text, not blank; for scenes, not empty; for entity and file, a pick. */
 		val required: Boolean = false,
@@ -233,6 +234,11 @@ class ActionReply(
 		/** The largest file a file field takes, in MiB, from 1 to [FILE_MAX_MIB]; null for the default. */
 		@SerialName("max_mib")
 		val maxMib: Int? = null,
+		/** A markdown field's text. */
+		val markdown: String? = null,
+		/** Whether a change calls the action, with [ActionRequest.changed] set to [key]. Needs Hammer 4.1. */
+		@SerialName("on_change")
+		val onChange: Boolean = false,
 	) {
 		/** Whether the value is a list: by default for scenes, not for an entity. */
 		val multiple: Boolean get() = multipleKey ?: (type == "scenes")
@@ -259,15 +265,18 @@ class ActionReply(
 				multiline: Boolean = false,
 			) = Field(key, "text", label, hint, required, default?.let(::JsonPrimitive), format = format, multiline = multiline)
 
-			fun bool(key: String, label: String, hint: String? = null, default: Boolean? = null) =
-				Field(key, "bool", label, hint, default = default?.let(::JsonPrimitive))
+			fun bool(key: String, label: String, hint: String? = null, default: Boolean? = null, onChange: Boolean = false) =
+				Field(key, "bool", label, hint, default = default?.let(::JsonPrimitive), onChange = onChange)
 
 			fun int(key: String, label: String, hint: String? = null, default: Int? = null, min: Int? = null, max: Int? = null) =
 				Field(key, "int", label, hint, default = default?.let(::JsonPrimitive), min = min, max = max)
 
 			/** A choice of [options], at least one; [default] is an option's value. */
-			fun choice(key: String, label: String, options: List<Option>, hint: String? = null, default: String? = null) =
-				Field(key, "choice", label, hint, default = default?.let(::JsonPrimitive), options = options)
+			fun choice(key: String, label: String, options: List<Option>, hint: String? = null, default: String? = null, onChange: Boolean = false) =
+				Field(key, "choice", label, hint, default = default?.let(::JsonPrimitive), options = options, onChange = onChange)
+
+			/** Markdown shown among the fields, taking no input. Needs Hammer 4.1. */
+			fun markdown(key: String, markdown: String) = Field(key, "markdown", markdown = markdown)
 
 			/**
 			 * Scenes picked from the project's tree: a list of ids, or with [multiple] false, one id or null.
@@ -280,11 +289,12 @@ class ActionReply(
 				required: Boolean = false,
 				multiple: Boolean = true,
 				default: List<Int>? = null,
+				onChange: Boolean = false,
 			): Field {
 				val initial = default?.let { ids ->
 					if (multiple) JsonArray(ids.map(::JsonPrimitive)) else ids.singleOrNull()?.let(::JsonPrimitive) ?: JsonNull
 				}
-				return Field(key, "scenes", label, hint, required, initial, multipleKey = false.takeUnless { multiple })
+				return Field(key, "scenes", label, hint, required, initial, multipleKey = false.takeUnless { multiple }, onChange = onChange)
 			}
 
 			/**
@@ -304,11 +314,12 @@ class ActionReply(
 				tags: List<String> = emptyList(),
 				multiple: Boolean = false,
 				default: EntityRef? = null,
+				onChange: Boolean = false,
 			): Field {
 				val initial = default?.let { if (multiple) entityJson(listOf(it)) else entityJson(it) }
 				return Field(
 					key, "entity", label, hint, required, initial,
-					kinds = kinds, entryTypes = entryTypes, tags = tags, multipleKey = true.takeIf { multiple },
+					kinds = kinds, entryTypes = entryTypes, tags = tags, multipleKey = true.takeIf { multiple }, onChange = onChange,
 				)
 			}
 
@@ -326,12 +337,13 @@ class ActionReply(
 				tags: List<String> = emptyList(),
 				multiple: Boolean = true,
 				default: List<EntityRef>,
+				onChange: Boolean = false,
 			): Field {
 				require(multiple || default.size <= 1) { "A field of one item starts with one at most, not ${default.size}" }
-				if (!multiple) return entity(key, label, hint, required, kinds, entryTypes, tags, default = default.singleOrNull())
+				if (!multiple) return entity(key, label, hint, required, kinds, entryTypes, tags, default = default.singleOrNull(), onChange = onChange)
 				return Field(
 					key, "entity", label, hint, required, entityJson(default),
-					kinds = kinds, entryTypes = entryTypes, tags = tags, multipleKey = true,
+					kinds = kinds, entryTypes = entryTypes, tags = tags, multipleKey = true, onChange = onChange,
 				)
 			}
 

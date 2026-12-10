@@ -151,16 +151,22 @@ fun tip(): ActionReply =
 class WaveName(val name: String)
 
 @Serializable
-class WaveTimes(val times: Int)
+class WaveHow(val how: String)
+
+@Serializable
+class WaveTimes(val how: String = "hand", val times: Int = 1)
 
 @Serializable
 class Wave(val name: String)
 
 // An action of two pages. The first asks for a name, which the plugin checks itself, answering with
 // errors when it refuses one. The second carries the name in its state, and has Back, which skips
-// Hammer's checks of its field, and Wave, which ends the action with a message. What it writes itself is
-// in the UI's language, where it has one.
-fun wave(request: ActionRequest): ActionReply? = when (request.button) {
+// Hammer's checks of its field, and Wave, which ends the action with a message. Its "how" field calls the
+// action when changed, which answers with the page again, without the count for a bow (needs Hammer 4.1).
+// What it writes itself is in the UI's language, where it has one.
+fun wave(request: ActionRequest): ActionReply? = if (request.changed == "how") {
+	wavePage(request, request.state<Wave>()?.name.orEmpty(), WaveTimes(how = request.input<WaveHow>().how))
+} else when (request.button) {
 	null, "back" -> ActionReply(
 		Page(
 			markdown = request.say("Hello from **${request.project}**. Who is waving?", "Bonjour de **${request.project}**. Qui salue ?"),
@@ -175,29 +181,42 @@ fun wave(request: ActionRequest): ActionReply? = when (request.button) {
 		if (name.any { it.isDigit() }) {
 			ActionReply(errors = mapOf("name" to request.say("A name has no digits", "Un nom n’a pas de chiffres")))
 		} else {
-			ActionReply(
-				Page(
-					markdown = request.say("Hello, **$name**. Wave back?", "Bonjour, **$name**. Rendre le salut ?"),
-					fields = listOf(Field.int("times", request.say("Waves", "Saluts"), min = 1, max = 3)),
-					buttons = listOf(
-						Button("back", request.say("Back", "Retour"), validate = false),
-						Button("wave", request.say("Wave", "Saluer"), primary = true),
-					),
-					state = stateOf(Wave(name)),
-				),
-			)
+			wavePage(request, name, WaveTimes())
 		}
 	}
 	"wave" -> {
 		val name = request.state<Wave>()?.name.orEmpty()
-		val times = request.input<WaveTimes>().times
+		val wave = request.input<WaveTimes>()
 		ActionReply.message(
-			if (times == 1) request.say("$name waved", "$name a salué")
-			else request.say("$name waved $times times", "$name a salué $times fois"),
+			when {
+				wave.how == "bow" -> request.say("$name bowed", "$name a fait une révérence")
+				wave.times == 1 -> request.say("$name waved", "$name a salué")
+				else -> request.say("$name waved ${wave.times} times", "$name a salué ${wave.times} fois")
+			},
 		)
 	}
 	else -> null
 }
+
+private fun wavePage(request: ActionRequest, name: String, wave: WaveTimes) = ActionReply(
+	Page(
+		markdown = request.say("Hello, **$name**. Wave back?", "Bonjour, **$name**. Rendre le salut ?"),
+		fields = listOfNotNull(
+			Field.markdown("about", request.say("### How\nA bow is a single, deeper greeting.", "### Comment\nUne révérence est un salut unique, plus profond.")),
+			Field.choice(
+				"how", request.say("How", "Comment"),
+				listOf(Field.Option("hand", request.say("A wave", "De la main")), Field.Option("bow", request.say("A bow", "Une révérence"))),
+				default = wave.how, onChange = true,
+			),
+			Field.int("times", request.say("Waves", "Saluts"), default = wave.times, min = 1, max = 3).takeIf { wave.how != "bow" },
+		),
+		buttons = listOf(
+			Button("back", request.say("Back", "Retour"), validate = false),
+			Button("wave", request.say("Wave", "Saluer"), primary = true),
+		),
+		state = stateOf(Wave(name)),
+	),
+)
 
 private fun ActionRequest.say(english: String, french: String) = if (locale?.startsWith("fr") == true) french else english
 

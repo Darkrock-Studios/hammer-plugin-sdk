@@ -9,6 +9,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -427,5 +428,63 @@ class ActionDriverTest {
 		assertEquals(listOf("hi", "Storm", "scene", "fr"), listOf(request.action, request.project, request.context.place, request.locale))
 		assertEquals(3, request.context.id)
 		assertEquals(settings, request.settings)
+	}
+
+	private val pos = ActionReply.Field.choice(
+		"pos", "Part of speech", listOf(ActionReply.Field.Option("noun", "Noun"), ActionReply.Field.Option("verb", "Verb")), onChange = true,
+	)
+	private val gender = ActionReply.Field.choice("gender", "Gender", listOf(ActionReply.Field.Option("f", "Feminine")))
+
+	// On a change to pos, shows gender only for nouns; pos "skip" answers nothing.
+	private fun word(request: ActionRequest): ActionReply? {
+		if (request.changed == null) return null
+		val chosen = request.input["pos"]?.jsonPrimitive?.content
+		if (chosen == "skip") return ActionReply(message = "Noted")
+		val fields = listOfNotNull(
+			ActionReply.Field.text("lemma", "Word", required = true, default = request.input["lemma"]?.jsonPrimitive?.content),
+			ActionReply.Field.choice("pos", "Part of speech", pos.options + ActionReply.Field.Option("skip", "Skip"), default = chosen, onChange = true),
+			gender.takeIf { chosen == "noun" },
+		)
+		return ActionReply(ActionReply.Page(fields = fields))
+	}
+
+	@Test
+	fun `filling an on_change field calls with its key and the page as it stands, without Hammer's checks`() {
+		val driver = ActionDriver("word", ::word, fields = listOf(ActionReply.Field.text("lemma", "Word", required = true), pos)).open()
+
+		driver.fill("pos", "verb")
+
+		val request = driver.requests.single()
+		assertEquals("pos", request.changed)
+		assertNull(request.button)
+		assertEquals(JsonPrimitive(""), request.input["lemma"])
+		assertEquals(emptyMap(), driver.errors)
+		assertEquals(listOf("lemma", "pos"), driver.page?.fields?.map { it.key })
+	}
+
+	@Test
+	fun `a change reply keeps Run on the first page, and an empty one leaves the page`() {
+		val driver = ActionDriver("word", ::word, fields = listOf(ActionReply.Field.text("lemma", "Word"), pos)).open()
+		driver.fill("pos", "noun")
+		assertEquals(0, driver.requests.size, "a fill to the value it has calls nothing")
+		driver.fill("pos", "verb").fill("pos", "skip")
+		assertEquals(listOf("Noted"), driver.messages)
+		assertEquals(JsonPrimitive("skip"), driver.values["pos"])
+
+		driver.fill("lemma", "читать").run()
+		assertNull(driver.requests.last().changed)
+		assertTrue(driver.ended)
+	}
+
+	@Test
+	fun `a markdown field has no value`() {
+		val driver = ActionDriver("word", ::word, fields = listOf(ActionReply.Field.markdown("intro", "## Grammar"), pos)).open()
+		assertEquals(setOf("pos"), driver.values.keys)
+	}
+
+	@Test
+	fun `on_change on a field that cannot take it is refused`() {
+		val bad = Json.decodeFromString(ActionReply.Field.serializer(), """{"key":"a","type":"text","label":"A","on_change":true}""")
+		assertFailsWith<IllegalStateException> { ActionDriver("word", ::word, fields = listOf(bad)).open() }
 	}
 }

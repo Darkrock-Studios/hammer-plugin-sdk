@@ -184,4 +184,19 @@ class ActionTest {
 		assertNull(none.who)
 		assertEquals(emptyList(), none.cast)
 	}
+
+	@Test
+	fun `a markdown field and on_change serialize as Hammer reads them`() {
+		val options = listOf(ActionReply.Field.Option("noun", "Noun"))
+		assertEquals(
+			"""{"page":{"fields":[{"key":"intro","type":"markdown","markdown":"## Grammar"}]}}""",
+			ActionReply(ActionReply.Page(fields = listOf(ActionReply.Field.markdown("intro", "## Grammar")))).toJson(),
+		)
+		assertEquals(
+			"""{"page":{"fields":[{"key":"pos","type":"choice","label":"POS","options":[{"value":"noun","label":"Noun"}],"on_change":true},{"key":"all","type":"bool","label":"All"}]}}""",
+			ActionReply(
+				ActionReply.Page(fields = listOf(ActionReply.Field.choice("pos", "POS", options, onChange = true), ActionReply.Field.bool("all", "All"))),
+			).toJson(),
+		)
+	}
 }
