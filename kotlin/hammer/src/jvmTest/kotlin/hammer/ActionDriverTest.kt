@@ -319,6 +319,27 @@ class ActionDriverTest {
 	}
 
 	@Test
+	fun `a picked file keeps its bytes, and a fresh run starts without it`() {
+		val reads = mutableListOf<String>()
+		val page = ActionReply.Page(fields = listOf(ActionReply.Field.file("book", "Book")), buttons = listOf(ActionReply.Button("go", "Go")))
+		val driver = ActionDriver("fresh", { _ ->
+			val key = buildJsonObject { put("key", "book") }
+			reads += try {
+				callBytes("action.file", key)[0] = 9
+				callBytes("action.file", key).joinToString()
+			} catch (e: OperationException) {
+				e.kind
+			}
+			ActionReply(page)
+		}).open()
+		val content = byteArrayOf(7)
+		driver.fill("book", "a.md", content)
+		content[0] = 8
+		driver.press("go").open()
+		assertEquals(listOf("NotFound", "7", "NotFound"), reads)
+	}
+
+	@Test
 	fun `a resumed run comes back without its files`() {
 		val page = ActionReply.Page(
 			fields = listOf(ActionReply.Field.text("name", "Name"), ActionReply.Field.file("book", "Book")),

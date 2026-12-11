@@ -92,6 +92,7 @@ class ActionDriver(
 	fun open(): ActionDriver {
 		page = null
 		_values.clear()
+		files.clear()
 		errors = emptyMap()
 		opened = null
 		ended = false
@@ -127,7 +128,7 @@ class ActionDriver(
 		require(type == null || type == "file") { "Field $key is $type, not file" }
 		val file = PickedFile(key, fileName, extensionOf(fileName), content.size.toLong())
 		fill(key, json.encodeToJsonElement(file))
-		files[key] = content
+		files[key] = content.copyOf()
 		return this
 	}
 
@@ -437,7 +438,7 @@ private class ActionFileHost(private val inner: HammerHost, private val files: M
 			body != null -> "InvalidInput" to "$FILE_OPERATION takes no bytes"
 			key == null -> "InvalidInput" to "$FILE_OPERATION needs the file field's key"
 			key !in files -> "NotFound" to "No file under $key in this call"
-			else -> return BytesReply("""{"output":{}}""", files.getValue(key))
+			else -> return BytesReply("""{"output":{}}""", files.getValue(key).copyOf())
 		}
 		val reply = buildJsonObject {
 			putJsonObject("error") {
