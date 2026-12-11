@@ -723,6 +723,29 @@ static void splits_words(void) {
   fclose(file);
 }
 
+// The cases in the SDK's tests/markdown.txt, which the Kotlin and Rust kits' tests read too.
+static void escapes_markdown(void) {
+  char path[1024];
+  snprintf(path, sizeof path, "%.*s/../../tests/markdown.txt", (int)(strrchr(__FILE__, '/') - __FILE__), __FILE__);
+  FILE *file = fopen(path, "r");
+  HAMMER_CHECK(file != 0);
+  if (!file) return;
+  char line[1024], text[1024], expected[1024];
+  while (fgets(line, sizeof line, file)) {
+    size_t n = strcspn(line, "\n");
+    if (n == 0 || line[0] == '#') continue;
+    char *tab = memchr(line, '\t', n);
+    size_t text_length = unescape(line, (size_t)(tab - line), text);
+    size_t expected_length = unescape(tab + 1, n - (size_t)(tab + 1 - line), expected);
+    HammerBuffer out = {0};
+    hammer_put_markdown_text(&out, text, text_length);
+    int same = out.length == expected_length && memcmp(out.data, expected, expected_length) == 0;
+    if (!same) fprintf(stderr, "  %.*s\n  expected: %.*s\n  actual:   %.*s\n", (int)n, line, (int)expected_length, expected, (int)out.length, out.data);
+    HAMMER_CHECK(same);
+  }
+  fclose(file);
+}
+
 int main(void) {
   reads_requests();
   writes_replies();
@@ -740,6 +763,7 @@ int main(void) {
   writes_archives();
   checks_archive_paths();
   splits_words();
+  escapes_markdown();
   reads_and_writes_diagnostics();
   return hammer_test_summary();
 }

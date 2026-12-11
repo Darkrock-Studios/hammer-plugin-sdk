@@ -34,6 +34,42 @@ mod ops_tests;
 mod word_classes;
 #[cfg(test)]
 mod text_tests;
+#[cfg(test)]
+mod markdown_tests;
+
+/// `text` as it should read in Markdown, such as a name or a message on an action's page, with what would
+/// format it escaped: ``\ * _ ` [ ] < > # | ~ =`` anywhere, and at the start of a line, after any spaces,
+/// a `-` or `+`, or the `.` or `)` after a number, which would start a list. The Kotlin kit's
+/// `markdownText` and the C kit's `hammer_put_markdown_text` escape the same way.
+pub fn markdown_text(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut line_start = true;
+    let mut at = 0;
+    while at < text.len() {
+        let c = bytes[at];
+        if line_start && c.is_ascii_digit() {
+            let end = at + bytes[at..].iter().take_while(|b| b.is_ascii_digit()).count();
+            if end < bytes.len() && matches!(bytes[end], b'.' | b')') {
+                out.push_str(&text[at..end]);
+                out.push('\\');
+                out.push(bytes[end] as char);
+                at = end + 1;
+                line_start = false;
+                continue;
+            }
+        }
+        // Every byte that is escaped or ends a line is ASCII, so the rest pass through whole.
+        let ch = text[at..].chars().next().unwrap();
+        if matches!(ch, '\\' | '*' | '_' | '`' | '[' | ']' | '<' | '>' | '#' | '|' | '~' | '=') || (line_start && matches!(ch, '-' | '+')) {
+            out.push('\\');
+        }
+        out.push(ch);
+        line_start = ch == '\n' || (line_start && (ch == ' ' || ch == '\t'));
+        at += ch.len_utf8();
+    }
+    out
+}
 
 /// The host API version this kit targets; the manifest's `api` must match.
 pub const API_VERSION: u32 = 1;

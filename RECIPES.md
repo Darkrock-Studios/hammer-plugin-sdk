@@ -279,6 +279,12 @@ fun outline(request: ActionRequest): ActionReply = ActionReply.document(
 )
 ```
 
+A name the writer chose can hold characters Markdown reads as formatting, so a chapter called
+`*Interlude*` would show in italics. `markdownText(text)` escapes them, and at the start of a line, the
+`-`, `+`, or `1.` that would start a list, so the text reads as written: `"- ${markdownText(node.name)}"`.
+Rust has `hammer::markdown_text`, and C `hammer_put_markdown_text` in `hammer_out.h`; all three escape
+the cases in `tests/markdown.txt` the same way.
+
 ## An action with fields, on more screens, reporting progress
 
 `places` puts the action on other screens' menus as well: `project`, `scene`, `note`, `entry`, and
