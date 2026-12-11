@@ -132,11 +132,16 @@ class ActionDriver(
 		return this
 	}
 
+	/** Sets a field's value; on an `on_change` field, a new value calls the action as Hammer does. */
 	fun fill(key: String, value: JsonElement): ActionDriver {
 		val page = showing()
-		require(page.fields.any { it.key == key }) { "No field $key on the page; it has ${page.fields.map { it.key }}" }
+		val field = page.fields.find { it.key == key }
+			?: throw IllegalArgumentException("No field $key on the page; it has ${page.fields.map { it.key }}")
+		require(field.type != "markdown") { "Field $key is markdown, which takes no value" }
+		val changed = field.onChange && _values[key] != value
 		_values[key] = value
 		files.remove(key)
+		if (changed) call(null, changed = key)
 		return this
 	}
 
@@ -185,11 +190,11 @@ class ActionDriver(
 		call(button)
 	}
 
-	private fun call(button: String?) {
+	private fun call(button: String?, changed: String? = null) {
 		val from = page
 		val request = ActionRequest(
 			action, project, settings, JsonObject(_values.toMap()), context, button,
-			changed = null, state = from?.state, resumed = resumed, locale = locale,
+			changed = changed, state = from?.state, resumed = resumed, locale = locale,
 		)
 		resumed = false
 		_requests += request
@@ -213,9 +218,11 @@ class ActionDriver(
 			}
 			reply.open != null -> end(reply.open)
 			reply.page != null -> {
-				onManifestPage = false
+				// A page replacing the manifest's on a change keeps its Run.
+				onManifestPage = changed != null && onManifestPage
 				show(reply.page)
 			}
+			changed != null -> Unit
 			else -> end(null)
 		}
 	}
@@ -224,7 +231,8 @@ class ActionDriver(
 		this.page = page
 		_values.clear()
 		files.clear()
-		page.fields.forEach { _values[it.key] = it.default?.let { default -> initialValue(it, default) } ?: emptyValue(it) }
+		page.fields.filter { it.type != "markdown" }
+			.forEach { _values[it.key] = it.default?.let { default -> initialValue(it, default) } ?: emptyValue(it) }
 	}
 
 	private fun end(open: ActionReply.Open?) {
@@ -293,7 +301,8 @@ class ActionDriver(
 		private const val STATE_MAX = 1024 * 1024
 		private const val MIB = 1024L * 1024
 		private val PLACES = setOf("project", "scene", "note", "entry", "event")
-		private val TYPES = setOf("text", "bool", "int", "choice", "scenes", "entity", "file")
+		private val TYPES = setOf("text", "bool", "int", "choice", "scenes", "entity", "file", "markdown")
+		private val CHANGE_TYPES = setOf("bool", "choice", "scenes", "entity")
 		private val EXTENSION = Regex("[a-z0-9]{1,16}")
 		private val KINDS = setOf("scene", "note", "entry", "event")
 		private val ENTRY_TYPES = setOf("person", "place", "thing", "event", "idea")
@@ -323,7 +332,7 @@ class ActionDriver(
 		}
 
 		private fun pageErrors(page: ActionReply.Page, errors: Map<String, String>): Map<String, String> {
-			val keys = page.fields.mapTo(HashSet()) { it.key }
+			val keys = page.fields.filter { it.type != "markdown" }.mapTo(HashSet()) { it.key }
 			val (onFields, onPage) = errors.entries.partition { it.key.isNotEmpty() && it.key in keys }
 			val whole = onPage.map { it.value }.filter { it.isNotBlank() }.joinToString("\n")
 			return onFields.associate { it.key to it.value } + listOfNotNull(whole.takeIf { it.isNotEmpty() }?.let { "" to it })
@@ -366,6 +375,9 @@ class ActionDriver(
 		private fun refuse(fields: List<ActionReply.Field>): String? = fields.firstNotNullOfOrNull { field ->
 			when {
 				field.type !in TYPES -> "field ${field.key} has the unknown type ${field.type}"
+				field.type != "markdown" && !field.hasLabel -> "field ${field.key} has no label"
+				field.onChange && field.type !in CHANGE_TYPES -> "field ${field.key} is ${field.type}, which cannot have on_change"
+				field.type == "markdown" && field.markdown.isNullOrBlank() -> "markdown ${field.key} has no markdown"
 				field.type == "choice" && field.options.isEmpty() -> "choice ${field.key} has no options"
 				field.type == "entity" -> refuseEntity(field)
 				field.type == "file" -> refuseFile(field)

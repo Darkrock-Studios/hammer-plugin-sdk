@@ -303,9 +303,13 @@ picked. Field types are:
 | `scenes` | A list of scene ids, picked from the project's tree | `multiple = false` for one id, or null |
 | `entity` | An item picked by name, `{ kind, id }`, or null | `kinds`, `entry_types`, `tags`; `multiple = true` for a list |
 | `file` | A file from the user's device, `{ key, name, extension, size }`, or null; needs Hammer 4.1 | `extensions`, `max_mib`; see [Reading a file the user picks](#reading-a-file-the-user-picks) |
+| `markdown` | None: it shows its markdown among the fields and is not in the input; needs Hammer 4.1 | `markdown`, required; it has no `label` |
 
-Every field has a `key` and a `label`, and may have a `hint` and, but for a file, a `default`, its
-starting value; `required = true` insists on a text that is not blank, at least one scene, or an item
+`on_change = true` on a `bool`, `choice`, `scenes`, or `entity` field calls the action when it changes;
+see [A page that changes as you pick](#a-page-that-changes-as-you-pick).
+
+Every field has a `key`, and every one but a markdown field a `label`. Those may also have a `hint` and,
+but for a file, a `default`, its starting value; `required = true` insists on a text that is not blank, at least one scene, or an item
 or file picked. Hammer checks these, an int's bounds, a choice's options, an entity's picks, and a
 file's size and extension before calling. Action fields
 say `text` where settings say `string`.
@@ -507,7 +511,8 @@ id, or null for any other destination; `imageReference(5)` writes one. Rust has 
 ## Pages, buttons, and state
 
 A reply's `Page` is what the action's dialog shows next: a `title`, `markdown`, `fields` made with
-`Field.text`, `bool`, `int`, `choice`, `scenes`, and `entity` (the same as the manifest's), and
+`Field.text`, `bool`, `int`, `choice`, `scenes`, `entity`, `file`, and `markdown` (the same as the
+manifest's), and
 `buttons`. Pressing a button calls the action again with its id in `request.button` and the page's
 values in `request.input`. A `primary` button is the one to press; an `inline` one sits under the
 markdown, for acting on something in it, and the rest sit in the dialog's footer.
@@ -578,6 +583,42 @@ imported by those names. A page with markdown and no fields, as `ActionReply.doc
 for copying and saving as a note, buttons or not. C writes the same replies with `hammer_action.h`'s
 `hammer_put_message`, `hammer_put_document`, `hammer_put_page`, `hammer_put_errors`, and
 `hammer_put_open`; Rust has `hammer::action`'s `Reply`, `Page`, `Field`, `Button`, and `Open`.
+
+## A page that changes as you pick
+
+A field with `onChange = true` calls the action when the user changes it, with the field's key in
+`request.changed`, no button, the page's values as they stand, and its state. Hammer makes none of its
+checks first, and the page takes no edits until the reply comes. A field of several picks calls once,
+when its picker is closed. A `page` in reply takes the page's
+place, starting from its defaults, so pass back what was entered; one replacing the first page keeps
+its Run button. A reply with no `page`, `errors`, or `open` leaves the page as it was. A `markdown`
+field heads a group of fields. Both need Hammer 4.1, which older Hammer refuses (`markdown`) or ignores
+(`on_change`).
+
+This page shows a gender only for a noun:
+
+```kotlin
+fun word(request: ActionRequest): ActionReply? {
+	if (request.changed == null) return null
+	val pos = request.input["pos"]?.jsonPrimitive?.content
+	val parts = listOf(Field.Option("noun", "Noun"), Field.Option("verb", "Verb"))
+	val genders = listOf(Field.Option("f", "Feminine"), Field.Option("m", "Masculine"))
+	return ActionReply(
+		Page(
+			fields = listOfNotNull(
+				Field.markdown("grammar", "### Grammar"),
+				Field.choice("pos", "Part of speech", parts, default = pos, onChange = true),
+				Field.choice("gender", "Gender", genders, default = request.input["gender"]?.jsonPrimitive?.content).takeIf { pos == "noun" },
+			),
+		),
+	)
+}
+```
+
+In Rust the fields are `Field::markdown("grammar", "### Grammar")` and
+`Field::choice("pos", "Part of speech", parts).on_change()`, and `request.changed` an `Option<String>`.
+In C they are `{.type = HAMMER_FIELD_MARKDOWN, .key = "grammar", .markdown = "### Grammar"}` and a
+choice with `.on_change = 1`, and `request.changed.data` is 0 for any other call.
 
 ## Opening what it made
 
@@ -707,6 +748,9 @@ hint = "Laissez vide pour toute l’histoire, ou la scène où vous êtes."
 label = "Salutation"
 ```
 
+A manifest's `markdown` field translates its `markdown` the same way, under
+`[actions.<action>.fields.<key>]`.
+
 What the plugin writes at run time is its own to translate: every request carries `locale`, the UI's
 language tag, which is not the project's `language`, the one the story is written in.
 
@@ -795,7 +839,7 @@ requests to the sync server's services and records them in `serviceCalls`.
 manifest's fields for the action, read from the plugin's `manifest.toml`, or calls at once when it has
 none. `fill(key, value)` sets a field (an entity's with an `EntityRef`), `run()` presses Run on the
 manifest's page, and `press(id)` presses a page's button, after Hammer's checks unless the button skips
-them. With no project behind it, the driver checks an entity's kinds, but not that its picks exist or
+them. Filling an `onChange` field with a new value makes the change call, as Hammer does. With no project behind it, the driver checks an entity's kinds, but not that its picks exist or
 their entry types and tags. Each call carries the page's state on, and the reply is applied as Hammer
 applies it, so a test reads what the user would see: `page`, `values`, `errors`, `messages`, `ended`,
 and `opened`, with `state<T>()` reading the page's state. `resume()` stands for closing the dialog and

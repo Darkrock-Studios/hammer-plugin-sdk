@@ -39,7 +39,7 @@ pub struct Request {
     /// manifest's fields.
     #[serde(default)]
     pub button: Option<String>,
-    /// Reserved for fields that call the action when they change; always none.
+    /// The key of the `on_change` field whose change made this call; none for any other. Needs Hammer 4.1.
     #[serde(default)]
     pub changed: Option<String>,
     /// The last page's `state`, as it was written; none on the first call.
@@ -166,6 +166,7 @@ pub struct Field {
     pub key: String,
     #[serde(rename = "type")]
     pub kind: FieldKind,
+    /// Empty for a `markdown` field, which has none and ignores it.
     pub label: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
@@ -206,6 +207,12 @@ pub struct Field {
     /// [FILE_DEFAULT_MIB].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_mib: Option<u32>,
+    /// A `markdown` field's text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub markdown: Option<String>,
+    /// Whether a change calls the action, with `changed` set to [Field::key]. Needs Hammer 4.1.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub on_change: bool,
 }
 
 /// The largest file a `file` field takes when it does not say, in MiB.
@@ -224,6 +231,7 @@ pub enum FieldKind {
     Scenes,
     Entity,
     File,
+    Markdown,
 }
 
 /// What edits a `text` field: an ordinary text field, or the scene editor's, whose value is markdown,
@@ -276,6 +284,8 @@ impl Field {
             multiple: None,
             extensions: Vec::new(),
             max_mib: None,
+            markdown: None,
+            on_change: false,
         }
     }
 
@@ -314,6 +324,18 @@ impl Field {
     /// [Field::max_mib]. Needs Hammer 4.1.
     pub fn file(key: impl Into<String>, label: impl Into<String>) -> Field {
         Field::new(key, FieldKind::File, label)
+    }
+
+    /// Markdown shown among the fields, taking no input. Needs Hammer 4.1.
+    pub fn markdown(key: impl Into<String>, markdown: impl Into<String>) -> Field {
+        Field { markdown: Some(markdown.into()), ..Field::new(key, FieldKind::Markdown, "") }
+    }
+
+    /// Calls the action when a `bool`, `choice`, `scenes`, or `entity` field changes, with `changed`
+    /// set to its key. Needs Hammer 4.1.
+    pub fn on_change(mut self) -> Field {
+        self.on_change = true;
+        self
     }
 
     pub fn hint(mut self, hint: impl Into<String>) -> Field {
@@ -504,6 +526,23 @@ mod tests {
         assert_eq!(Reply::error("", "No").to_json().unwrap(), r#"{"errors":{"":"No"}}"#);
         let open = Reply { message: Some("Added".into()), ..Reply::open(Open::new("entry", Some(12))) };
         assert_eq!(open.to_json().unwrap(), r#"{"message":"Added","open":{"place":"entry","id":12}}"#);
+    }
+
+    #[test]
+    fn an_empty_label_is_still_written_since_hammer_needs_one() {
+        assert_eq!(serde_json::to_value(Field::text("q", "")).unwrap(), json!({"key": "q", "type": "text", "label": ""}));
+    }
+
+    #[test]
+    fn markdown_fields_and_on_change_serialize_as_hammer_reads_them() {
+        assert_eq!(
+            serde_json::to_value(Field::markdown("intro", "## Grammar")).unwrap(),
+            json!({"key": "intro", "type": "markdown", "label": "", "markdown": "## Grammar"})
+        );
+        assert_eq!(
+            serde_json::to_value(Field::choice("pos", "POS", vec![Choice::new("noun", "Noun")]).on_change()).unwrap(),
+            json!({"key": "pos", "type": "choice", "label": "POS", "options": [{"value": "noun", "label": "Noun"}], "on_change": true})
+        );
     }
 
     #[test]

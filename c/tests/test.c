@@ -145,6 +145,16 @@ static void writes_replies(void) {
   HAMMER_CHECK(wrote(&out, "{\"open\":{\"place\":\"entry\",\"id\":12},\"message\":\"Added Mara\"}"));
   hammer_put_open(&out, "project", 0, 0, 0);
   HAMMER_CHECK(wrote(&out, "{\"open\":{\"place\":\"project\"}}"));
+
+  static const HammerOption parts[] = {{"noun", "Noun"}};
+  HammerField changing[] = {
+      {.type = HAMMER_FIELD_MARKDOWN, .key = "intro", .markdown = "## Grammar"},
+      {.type = HAMMER_FIELD_CHOICE, .key = "pos", .label = "POS", .options = parts, .option_count = 1, .on_change = 1},
+  };
+  hammer_put_page(&out, &(HammerPage){.fields = changing, .field_count = 2}, 0);
+  HAMMER_CHECK(wrote(&out, "{\"page\":{\"fields\":[{\"key\":\"intro\",\"type\":\"markdown\",\"markdown\":\"## Grammar\"},"
+                           "{\"key\":\"pos\",\"type\":\"choice\",\"label\":\"POS\","
+                           "\"options\":[{\"value\":\"noun\",\"label\":\"Noun\"}],\"on_change\":true}]}}"));
 }
 
 static void reads_and_writes_entities(void) {

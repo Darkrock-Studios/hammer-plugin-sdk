@@ -154,6 +154,20 @@ class HelloTest {
 	}
 
 	@Test
+	fun `a bow, picked on the second page, hides the count`() {
+		val wave = driver("wave", ::wave).open().fill("name", "Mara").press("next")
+		assertEquals(listOf("about", "how", "times"), wave.page?.fields?.map { it.key })
+
+		wave.fill("how", "bow")
+		assertEquals("how", wave.requests.last().changed)
+		assertEquals(listOf("about", "how"), wave.page?.fields?.map { it.key })
+		assertEquals("Mara", wave.state<Wave>()?.name)
+
+		wave.press("wave")
+		assertEquals(listOf("Mara bowed"), wave.messages)
+	}
+
+	@Test
 	fun `waving is in French for a French UI`() {
 		val wave = driver("wave", ::wave, locale = "fr-CA").open()
 		assertEquals("Suivant", wave.page?.buttons?.single()?.label)

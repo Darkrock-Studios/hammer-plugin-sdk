@@ -35,7 +35,7 @@ typedef struct {
   // The id of the button pressed; data is 0 on the first call, which opens the action or runs the
   // manifest's [[actions.field]] page.
   HammerText button;
-  // Reserved for fields that call the action when they change; data is 0.
+  // The key of the on_change field whose change made this call; data is 0 for any other. Needs Hammer 4.1.
   HammerText changed;
   // The UI's BCP 47 tag, for writing replies in the user's language; data is 0 when unknown.
   HammerText locale;
@@ -250,7 +250,9 @@ typedef enum {
   HAMMER_FIELD_SCENES,
   HAMMER_FIELD_ENTITY,
   // Needs Hammer 4.1.
-  HAMMER_FIELD_FILE
+  HAMMER_FIELD_FILE,
+  // Markdown shown among the fields, taking no input; it has a key and markdown only. Needs Hammer 4.1.
+  HAMMER_FIELD_MARKDOWN
 } HammerFieldType;
 
 // What edits a text field: an ordinary text field, or the scene editor's, whose value is markdown,
@@ -275,6 +277,7 @@ typedef struct {
 typedef struct {
   HammerFieldType type;
   const char *key;
+  // 0 only for a markdown field, which has none.
   const char *label;
   const char *hint;
   // Text must not be blank, scenes empty, or an entity or file unpicked; Hammer checks before calling.
@@ -315,6 +318,11 @@ typedef struct {
   // The largest file a file field takes, in MiB, from 1 to HAMMER_FILE_MAX_MIB; 0 for
   // HAMMER_FILE_DEFAULT_MIB.
   uint32_t max_mib;
+  // A markdown field's text.
+  const char *markdown;
+  // Calls the action when a bool, choice, scenes, or entity field changes, with changed set to its key.
+  // Needs Hammer 4.1.
+  int on_change;
 } HammerField;
 
 // The largest file a file field takes when it does not say, and the most its max_mib may be, in MiB.
@@ -369,14 +377,17 @@ static inline void hammer_put_json_texts(HammerBuffer *out, const char *key, con
 }
 
 static inline void hammer_put_field(HammerBuffer *out, const HammerField *field) {
-  static const char *const types[] = {"text", "bool", "int", "choice", "scenes", "entity", "file"};
+  static const char *const types[] = {"text", "bool", "int", "choice", "scenes", "entity", "file", "markdown"};
   static const char *const formats[] = {"plain", "rich", "rich-extended"};
   hammer_put_text(out, "{\"key\":");
   hammer_put_json_text(out, field->key);
   hammer_put_text(out, ",\"type\":\"");
   hammer_put_text(out, types[field->type]);
-  hammer_put_text(out, "\",\"label\":");
-  hammer_put_json_text(out, field->label);
+  hammer_put_char(out, '"');
+  if (field->label) {
+    hammer_put_text(out, ",\"label\":");
+    hammer_put_json_text(out, field->label);
+  }
   if (field->hint) {
     hammer_put_text(out, ",\"hint\":");
     hammer_put_json_text(out, field->hint);
@@ -421,6 +432,11 @@ static inline void hammer_put_field(HammerBuffer *out, const HammerField *field)
     hammer_put_text(out, ",\"max_mib\":");
     hammer_put_int(out, field->max_mib);
   }
+  if (field->markdown) {
+    hammer_put_text(out, ",\"markdown\":");
+    hammer_put_json_text(out, field->markdown);
+  }
+  if (field->on_change) hammer_put_text(out, ",\"on_change\":true");
   hammer_put_char(out, '}');
 }
 
