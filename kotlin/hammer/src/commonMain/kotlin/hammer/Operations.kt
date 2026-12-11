@@ -17,6 +17,9 @@ import kotlin.io.encoding.Base64
 internal inline fun <reified O> operation(name: String, input: JsonObject): O =
 	json.decodeFromJsonElement(callJson(name, input))
 
+internal inline fun <reified O> operation(name: String, input: JsonObject, bytes: ByteArray): O =
+	json.decodeFromJsonElement(callJson(name, input, bytes))
+
 internal inline fun <reified T> operationValue(value: T): JsonElement = json.encodeToJsonElement(value)
 
 internal fun <T> operationValue(value: T, serializer: SerializationStrategy<T>): JsonElement =

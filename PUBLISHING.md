@@ -8,7 +8,7 @@ kit for their language.
 
 | Language | What ships | Name | Version |
 | --- | --- | --- | --- |
-| Kotlin | The kit, a Kotlin Multiplatform library (`jvm` and `wasmWasi`), on Maven Central | `com.darkrockstudios.hammer:hammer-plugin-kit` | 1.0.0, in `kotlin/versions.properties` |
+| Kotlin | The kit, a Kotlin Multiplatform library (`jvm` and `wasmWasi`), on Maven Central | `com.darkrockstudios.hammer:hammer-plugin-kit` | 1.1.0, in `kotlin/versions.properties` |
 | Kotlin | The Gradle plugin, on Maven Central, which adds the kit at its own version | `com.darkrockstudios.hammer.plugin` (artifact `com.darkrockstudios.hammer:hammer-gradle-plugin`) | The kit's |
 | Rust | The kit crate, on crates.io, whose library is `hammer` | `hammer-plugin-kit` | The SDK's, in `rust/hammer/Cargo.toml` |
 | Rust | `rust/tools/finish.py` | None | None |
@@ -18,13 +18,26 @@ kit for their language.
 Every kit states the host API version it targets (`HAMMER_API_VERSION`, `API_VERSION`), and the Gradle
 plugin refuses a manifest whose `api` differs.
 
+## Which Hammer a plugin needs
+
+| SDK | Host API | Hammer |
+| --- | --- | --- |
+| 1.0 | 1 | 4.0 or later |
+| 1.1 | 1 | 4.0 or later; 4.1 or later for a plugin with a `file` field or calling the operations that carry raw bytes |
+
+A minor version adds to host API 1 without changing it, so a plugin built on it that uses nothing new
+still runs on the Hammer of the version before. Hammer refuses at install a manifest using what it does
+not know, such as a `file` field before 4.1 ("Field 'book' has unknown type 'file'"), so a plugin
+that does use it says which Hammer it needs in its description. An operation Hammer does not have fails
+when called, as NotFound, so a plugin calling one that is new checks `ops.list` first.
+
 ## Releasing
 
 Every kit is released together under one version, so a plugin author reads one number, and a host API
 change moves every language at once. It's `kitVersion` in `kotlin/versions.properties`, `version` in
 `rust/hammer/Cargo.toml`, and `HAMMER_KIT_VERSION` in `c/include/hammer.h`, and CI fails when they differ.
-Hammer ships plugins in a release, so the kits are at 1.0.0 and a new host API version is a new major
-version.
+Hammer ships plugins in a release, so the kits started at 1.0.0; a new host API version is a new major
+version, and what a new Hammer adds to the API a new minor one.
 
 1. Set the version in `kotlin/versions.properties`, `rust/hammer/Cargo.toml`, and `c/include/hammer.h`,
    and merge to `main` with CI passing.
@@ -57,7 +70,7 @@ an author adds `mavenCentral()` to `pluginManagement`'s repositories and writes 
 
 ```kotlin
 plugins {
-	id("com.darkrockstudios.hammer.plugin") version "1.0.0"
+	id("com.darkrockstudios.hammer.plugin") version "1.1.0"
 }
 ```
 
@@ -67,7 +80,7 @@ Kotlin version it was tested with, since Hammer is tested against one Kotlin/Was
 ## Rust: crates.io
 
 - **The crate** is published as `hammer-plugin-kit`, matching the Kotlin artifact (`hammer` is taken).
-  Its library is named `hammer`, so an author depends on `hammer-plugin-kit = "1.0"` and writes
+  Its library is named `hammer`, so an author depends on `hammer-plugin-kit = "1.1"` and writes
   `use hammer::…`. The `getrandom` feature stays optional. docs.rs builds its documentation.
 - **The build.** A Rust plugin needs the `wasm32-unknown-unknown` target, sometimes `finish.py`, and
   then packing. At first `finish.py` and `tools/package.sh` ship in the GitHub release (below). Later, a

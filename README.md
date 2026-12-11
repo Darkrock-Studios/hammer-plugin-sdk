@@ -6,7 +6,7 @@ Hammer-specific import and exports described in hammer-editor's `docs/CLIENT-PLU
 
 | Directory | What |
 | --- | --- |
-| `c/include` | The C kit: `hammer.h`, on top of Extism's `extism-pdk.h` (BSD-3, see `EXTISM-PDK-LICENSE`); `hammer_json.h`, a JSON reader that needs no allocation; `hammer_out.h` for output, `hammer_text.h` for words, `hammer_image.h` for image references and their layouts, `hammer_base64.h` for an export's images and an archive's bytes, `hammer_archive.h` for an archive exporter's reply, `hammer_action.h` for actions' requests and replies (messages, documents, and pages of fields and buttons), `hammer_diagnose.h` for checks underlined in the editor, `hammer_progress` for long actions, and `hammer_test.h` for native unit tests |
+| `c/include` | The C kit: `hammer.h`, on top of Extism's `extism-pdk.h` (BSD-3, see `EXTISM-PDK-LICENSE`); `hammer_json.h`, a JSON reader that needs no allocation; `hammer_out.h` for output, `hammer_text.h` for words, `hammer_image.h` for image references and their layouts, `hammer_base64.h` for an export's images and an archive's bytes, `hammer_archive.h` for an archive exporter's reply, `hammer_action.h` for actions' requests and replies (messages, documents, and pages of fields and buttons) and a picked file's raw bytes, `hammer_diagnose.h` for checks underlined in the editor, `hammer_progress` for long actions, and `hammer_test.h` for native unit tests |
 | `c/build.sh`, `c/test.sh` | Build C plugin directories into packages, and run their native unit tests |
 | `rust/hammer` | The Rust kit: Hammer's imports, operations (typed, in `ops`), and the cache, with serde for JSON; `export`, `action`, and `diagnose` types, an export's images, an archive reply, and an action's pages among them, `progress`, `http` requests to the hosts the manifest names, `server` requests to services on the user's sync server (typed for LanguageTool in `server::languagetool`), image references and their layouts (`images`), byte offsets, and an optional `getrandom` backend |
 | `rust/tools/finish.py` | Makes a module built from crates written for the browser loadable by Hammer: drops wasm-bindgen's leftovers and checks the imports |
@@ -14,11 +14,14 @@ Hammer-specific import and exports described in hammer-editor's `docs/CLIENT-PLU
 | `api/operations.json` | Hammer's operations as `ops.list` describes them, from which both kits' typed operations are generated: Kotlin's `hammer.ops` and Rust's `hammer::ops` |
 | `kotlin/codegen` | The generator, with KotlinPoet for Kotlin. `gradle :codegen:updateOperations` refreshes the snapshot from hammer-editor (`tools/dump-operations.sh`) and regenerates; `:codegen:checkOperations` fails when the generated code is out of date |
 | `kotlin/gradle-plugin` | The `com.darkrockstudios.hammer.plugin` Gradle plugin: sets up a plugin project and builds its `.hammerplugin` |
-| `kotlin/hello` | One small example of each kind of plugin, which [RECIPES.md](RECIPES.md) walks through: an export, actions replying with a message, with a document (one with fields and progress, one picking a character, one listing a scene's images), and with two pages carrying state, a text check, and a command |
+| `kotlin/hello` | One small example of each kind of plugin, which [RECIPES.md](RECIPES.md) walks through: an export, actions replying with a message, with a document (one with fields and progress, one picking a character, one listing a scene's images, and one reading a file the user picks), and with two pages carrying state, a text check, and a command |
 | `tools/package.sh` | Packs a plugin directory and its built module into a `.hammerplugin` |
 | `tools/pack-c.sh` | Packs the C kit into the tarball each release carries |
 
 New to writing plugins? [RECIPES.md](RECIPES.md) has a hello-world version of each kind, in Kotlin.
+Plugins built on SDK 1.1 run on Hammer 4.0 and later, but one with a `file` field, or calling the
+operations that carry raw bytes, needs Hammer 4.1;
+[PUBLISHING.md](PUBLISHING.md#which-hammer-a-plugin-needs) has the versions.
 Hammer's own plugins, in hammer-plugins, are fuller examples in each language.
 
 ## Using the kits

@@ -125,6 +125,52 @@ class ActionTest {
 		assertEquals("""{"key":"e","type":"entity","label":"E","entry_types":["place"],"multiple":true}""", json.encodeToString(ActionReply.Field.serializer(), many))
 	}
 
+	@Serializable
+	class Upload(val book: PickedFile? = null)
+
+	@Test
+	fun `a file field writes its extensions and size cap`() {
+		val fields = listOf(
+			ActionReply.Field.file("any", "Any"),
+			ActionReply.Field.file("book", "Book", hint = "A zip", required = true, extensions = listOf("zip"), maxMib = 32),
+		)
+		assertEquals(
+			"""[{"key":"any","type":"file","label":"Any"},""" +
+				"""{"key":"book","type":"file","label":"Book","hint":"A zip","required":true,"extensions":["zip"],"max_mib":32}]""",
+			json.encodeToString(ListSerializer(ActionReply.Field.serializer()), fields),
+		)
+		assertEquals(listOf(false, false), fields.map { it.multiple })
+	}
+
+	@Test
+	fun `file values read the shared cases as every kit does`() {
+		java.io.File("../../tests/files.txt").readLines().filter { it.isNotEmpty() && !it.startsWith("#") }.forEach { line ->
+			val (value, expected) = line.split('\t')
+			fun described(read: () -> PickedFile?) = try {
+				read()?.let { file -> listOf(file.key, file.extension.ifEmpty { "-" }, file.size).joinToString(" ") } ?: "none"
+			} catch (e: IllegalArgumentException) {
+				"invalid"
+			}
+			assertEquals(expected, described { json.decodeFromString(Upload.serializer(), """{"book":$value}""").book }, line)
+			val element = json.parseToJsonElement("""{"book":$value}""")
+			assertEquals(expected, described { json.decodeFromJsonElement(Upload.serializer(), element).book }, line)
+		}
+	}
+
+	@Test
+	fun `file input reads as PickedFile, and writes as Hammer sends it`() {
+		fun upload(input: String) = json.decodeFromString(
+			ActionRequest.serializer(),
+			"""{"action":"import","project":"Storm","input":$input}""",
+		).input<Upload>()
+		val value = """{"key":"book","name":"Book One.zip","extension":"zip","size":3}"""
+		val book = upload("""{"book":$value}""").book!!
+		assertEquals(listOf("book", "Book One.zip", "zip"), listOf(book.key, book.name, book.extension))
+		assertEquals(3L, book.size)
+		assertNull(upload("""{"book":null}""").book)
+		assertEquals("""{"book":$value}""", json.encodeToString(Upload.serializer(), Upload(book)))
+	}
+
 	@Test
 	fun `entity input reads as EntityRef`() {
 		fun picks(input: String) = json.decodeFromString(

@@ -22,6 +22,7 @@ fun action(): Int = action { request ->
 		"images" -> sceneImages(request)
 		"tip" -> tip()
 		"wave" -> wave(request)
+		"read" -> readFile(request)
 		else -> null
 	}
 }

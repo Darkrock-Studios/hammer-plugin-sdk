@@ -13,6 +13,7 @@ import hammer.ExportArchive
 import hammer.ExportRequest
 import hammer.Fix
 import hammer.OperationException
+import hammer.PickedFile
 import hammer.findImageIds
 import hammer.input
 import hammer.ops.Hammer
@@ -130,6 +131,16 @@ fun sceneImages(request: ActionRequest): ActionReply {
 			}
 		},
 	)
+}
+
+@Serializable
+class ReadInput(val file: PickedFile)
+
+// The field is required, so Run never calls without a file.
+fun readFile(request: ActionRequest): ActionReply {
+	val file = request.input<ReadInput>().file
+	val words = file.read().decodeToString().split(' ', '\n', '\t').count { it.isNotBlank() }
+	return ActionReply.document("# ${file.name}\n${file.size} bytes, $words words.\n")
 }
 
 // Reads a file the package ships in resources/: one tip a line, picked at random.

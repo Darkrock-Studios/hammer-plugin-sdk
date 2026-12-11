@@ -196,6 +196,128 @@ static void reads_and_writes_entities(void) {
                      "{\"key\":\"s\",\"type\":\"scenes\",\"label\":\"S\"}]}}"));
 }
 
+static void reads_and_writes_files(void) {
+  static const char text[] =
+      "{\"action\":\"import\",\"project\":\"Storm\",\"input\":{\"book\":{\"key\":\"book\",\"name\":\"Book \\\"One\\\".zip\","
+      "\"extension\":\"zip\",\"size\":3},\"bare\":{\"key\":\"bare\",\"name\":\"README\",\"extension\":\"\",\"size\":0},"
+      "\"none\":null,\"sizeless\":{\"key\":\"s\",\"name\":\"a\",\"extension\":\"\"},\"after\":1}}";
+  HammerActionRequest request;
+  HAMMER_CHECK(hammer_action_read(text, strlen(text), &request));
+  HammerFile file;
+  HAMMER_CHECK(hammer_input_file(&request, "book", &file));
+  HAMMER_CHECK(text_is(file.key, "book") && text_is(file.name, "Book \\\"One\\\".zip") &&
+               hammer_text_is(file.extension, "zip") && file.size == 3);
+  HammerBuffer out = {0};
+  hammer_put_file_input(&out, &file);
+  HAMMER_CHECK(wrote(&out, "{\"key\":\"book\"}"));
+  HAMMER_CHECK(hammer_input_file(&request, "bare", &file) && file.extension.length == 0 && file.size == 0);
+  HAMMER_CHECK(!hammer_input_file(&request, "none", &file) && !file.name.data);
+  HAMMER_CHECK(!hammer_input_file(&request, "sizeless", &file) && !file.key.data);
+  HAMMER_CHECK(!hammer_input_file(&request, "missing", &file) && !file.key.data);
+
+  static const char *const zips[] = {"zip", "hammer"};
+  HammerField fields[] = {
+      {.type = HAMMER_FIELD_FILE, .key = "any", .label = "Any"},
+      {.type = HAMMER_FIELD_FILE, .key = "book", .label = "Book", .required = 1, .extensions = zips,
+       .extension_count = 2, .max_mib = HAMMER_FILE_MAX_MIB},
+  };
+  hammer_put_page(&out, &(HammerPage){.fields = fields, .field_count = 2}, 0);
+  HAMMER_CHECK(wrote(&out,
+                     "{\"page\":{\"fields\":["
+                     "{\"key\":\"any\",\"type\":\"file\",\"label\":\"Any\"},"
+                     "{\"key\":\"book\",\"type\":\"file\",\"label\":\"Book\",\"required\":true,"
+                     "\"extensions\":[\"zip\",\"hammer\"],\"max_mib\":32}]}}"));
+}
+
+// The cases in the SDK's tests/files.txt, which the Kotlin and Rust kits' tests read too.
+static void reads_shared_file_cases(void) {
+  char path[1024];
+  snprintf(path, sizeof path, "%.*s/../../tests/files.txt", (int)(strrchr(__FILE__, '/') - __FILE__), __FILE__);
+  FILE *cases = fopen(path, "r");
+  HAMMER_CHECK(cases != 0);
+  if (!cases) return;
+  char line[1024], found[1024];
+  while (fgets(line, sizeof line, cases)) {
+    size_t n = strcspn(line, "\n");
+    if (n == 0 || line[0] == '#') continue;
+    line[n] = 0;
+    char *tab = strchr(line, '\t');
+    *tab = 0;
+    const char *expected = tab + 1;
+    HammerJson json;
+    hammer_json_init(&json, line, strlen(line));
+    HammerFile file;
+    if (hammer_json_peek(&json) == 'n') {
+      strcpy(found, "none");
+    } else if (!hammer_file_read(&json, &file)) {
+      strcpy(found, "invalid");
+    } else {
+      snprintf(found, sizeof found, "%.*s %.*s %llu", (int)file.key.length, file.key.data,
+               file.extension.length ? (int)file.extension.length : 1, file.extension.length ? file.extension.data : "-",
+               (unsigned long long)file.size);
+    }
+    if (strcmp(found, expected) != 0) fprintf(stderr, "  %s\n  expected: %s\n  actual:   %s\n", line, expected, found);
+    HAMMER_CHECK(strcmp(found, expected) == 0);
+  }
+  fclose(cases);
+}
+
+static int read_uint(const char *text, uint64_t *value) {
+  HammerJson json;
+  hammer_json_init(&json, text, strlen(text));
+  int read = hammer_json_uint(&json, value);
+  return read && !json.error && json.at == json.length;
+}
+
+static void reads_whole_numbers(void) {
+  uint64_t value;
+  HAMMER_CHECK(read_uint("0", &value) && value == 0);
+  HAMMER_CHECK(read_uint("33554432", &value) && value == 33554432);
+  HAMMER_CHECK(read_uint("18446744073709551615", &value) && value == UINT64_MAX);
+  HAMMER_CHECK(!read_uint("18446744073709551616", &value) && value == 0);
+  HAMMER_CHECK(!read_uint("-1", &value) && !read_uint("1.5", &value) && !read_uint("1e3", &value));
+  HAMMER_CHECK(!read_uint("\"1\"", &value) && !read_uint("null", &value));
+  HammerJson json;
+  hammer_json_init(&json, "[1.5,2]", 7);
+  hammer_json_enter_array(&json);
+  HAMMER_CHECK(hammer_json_next_item(&json) && !hammer_json_uint(&json, &value));
+  HAMMER_CHECK(hammer_json_next_item(&json) && hammer_json_uint(&json, &value) && value == 2);
+  hammer_json_init(&json, "[ 7 , 8 ]", 9);
+  hammer_json_enter_array(&json);
+  HAMMER_CHECK(hammer_json_next_item(&json) && hammer_json_uint(&json, &value) && value == 7);
+  HAMMER_CHECK(hammer_json_next_item(&json) && hammer_json_uint(&json, &value) && value == 8);
+  HAMMER_CHECK(!hammer_json_next_item(&json) && !json.error);
+}
+
+static int reply_is(HammerReply reply, const char *json, const char *body, uint64_t body_length) {
+  int same = reply.json_length == strlen(json) && memcmp(reply.json, json, reply.json_length) == 0;
+  if (!body) return same && !reply.body && !reply.body_length;
+  return same && reply.body && reply.body_length == body_length && memcmp(reply.body, body, body_length) == 0;
+}
+
+static void splits_replies(void) {
+  static const char bytes[] = "{\"output\":{}}\0PK\3\0\0\4";
+  HAMMER_CHECK(reply_is(hammer_reply_split(bytes, sizeof bytes - 1), "{\"output\":{}}", "PK\3\0\0\4", 6));
+  HAMMER_CHECK(reply_is(hammer_reply_split(bytes, 14), "{\"output\":{}}", "", 0));
+  HAMMER_CHECK(reply_is(hammer_reply_split(bytes, 13), "{\"output\":{}}", 0, 0));
+  static const char error[] = "{\"error\":{\"kind\":\"NotFound\",\"message\":\"No \\u0000 here\"}}";
+  HAMMER_CHECK(reply_is(hammer_reply_split(error, sizeof error - 1), error, 0, 0));
+  HAMMER_CHECK(reply_is(hammer_reply_split("\0\0", 2), "", "\0", 1));
+  HAMMER_CHECK(reply_is(hammer_reply_split("", 0), "", 0, 0));
+}
+
+static void writes_image_inputs(void) {
+  HammerText project = {"The \\\"Storm\\\"", 13};
+  HammerText png = {"png", 3};
+  HammerBuffer out = {0};
+  hammer_put_image_bytes_input(&out, project, 3);
+  HAMMER_CHECK(wrote(&out, "{\"project\":\"The \\\"Storm\\\"\",\"id\":3}"));
+  hammer_put_image_add_input(&out, project, (HammerText){"Map", 3}, png);
+  HAMMER_CHECK(wrote(&out, "{\"project\":\"The \\\"Storm\\\"\",\"name\":\"Map\",\"extension\":\"png\"}"));
+  hammer_put_image_replace_input(&out, project, 12, png);
+  HAMMER_CHECK(wrote(&out, "{\"project\":\"The \\\"Storm\\\"\",\"id\":12,\"extension\":\"png\"}"));
+}
+
 static int32_t image_id(const char *reference) { return hammer_image_id((HammerText){reference, strlen(reference)}); }
 
 // The ids hammer_next_image_id finds in markdown, written "1,12,7".
@@ -618,6 +740,11 @@ int main(void) {
   reads_requests();
   writes_replies();
   reads_and_writes_entities();
+  reads_and_writes_files();
+  reads_shared_file_cases();
+  reads_whole_numbers();
+  splits_replies();
+  writes_image_inputs();
   reads_image_references();
   reads_image_layouts();
   decodes_base64();

@@ -6,9 +6,13 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import net.peanuuutz.tomlkt.Toml
 import net.peanuuutz.tomlkt.TomlArray
 import net.peanuuutz.tomlkt.TomlElement
@@ -20,14 +24,17 @@ import net.peanuuutz.tomlkt.TomlTable
  * Runs an action's handler in a JVM test as Hammer runs it. [open] shows the manifest's
  * `[[actions.field]]`s, read from the plugin's `manifest.toml` unless [fields] are given, or calls at once
  * when there are none. [fill] sets a field, [run] presses Run on the manifest's page, and [press] presses
- * a page's button. Before calling, Hammer's own checks run (required, an int's bounds, a choice's
- * options, an entity's kinds) unless the button has `validate = false`; what they find is in [errors],
- * and the handler is not called. With no project to look in, it cannot check that an entity's picks
- * exist, or their entry types and tags, so a test fills in what the user could pick. Each call carries
- * the page's values and its state, and its reply is applied as Hammer would: errors keep the page, its
- * values, and its state; a page replaces the one showing; and `open`, or a reply with none of these,
- * ends the action. Errors from a call made with no page showing end it too, their messages joining
+ * a page's button. Before calling, Hammer's own checks run (required, an int's bounds, a choice's options,
+ * an entity's kinds, a file's size and extension) unless the button has `validate = false`; what they find
+ * is in [errors], and the handler is not called. With no project to look in, it cannot check that an
+ * entity's picks exist, or their entry types and tags, so a test fills in what the user could pick. Each
+ * call carries the page's values and its state, and its reply is applied as Hammer would: errors keep the
+ * page, its values, and its state; a page replaces the one showing; and `open`, or a reply with none of
+ * these, ends the action. Errors from a call made with no page showing end it too, their messages joining
  * [messages]. A reply Hammer would refuse, such as one with state over 1 MiB, throws.
+ *
+ * A file field is filled with a name and bytes; during each call the driver answers `action.file` with
+ * them, so [PickedFile.read] works, and passes every other operation on to [host].
  *
  *     val wave = ActionDriver("wave", ::wave).open()
  *     wave.fill("name", "Mara").press("next")
@@ -75,6 +82,9 @@ class ActionDriver(
 	/** Every request the handler was called with, in order. */
 	val requests: List<ActionRequest> get() = _requests
 
+	// The bytes of the files picked in the page's file fields, by key.
+	private val files = mutableMapOf<String, ByteArray>()
+
 	private var onManifestPage = false
 	private var resumed = false
 
@@ -82,6 +92,7 @@ class ActionDriver(
 	fun open(): ActionDriver {
 		page = null
 		_values.clear()
+		files.clear()
 		errors = emptyMap()
 		opened = null
 		ended = false
@@ -108,10 +119,24 @@ class ActionDriver(
 	@JvmName("fillEntities")
 	fun fill(key: String, value: List<EntityRef>) = fill(key, json.encodeToJsonElement(value))
 
+	/**
+	 * Sets a file field to a file named [fileName] holding [content], as if the user picked it: its value is
+	 * the [PickedFile] Hammer would send. `fill(key, JsonNull)` clears it.
+	 */
+	fun fill(key: String, fileName: String, content: ByteArray): ActionDriver {
+		val type = showing().fields.find { it.key == key }?.type
+		require(type == null || type == "file") { "Field $key is $type, not file" }
+		val file = PickedFile(key, fileName, extensionOf(fileName), content.size.toLong())
+		fill(key, json.encodeToJsonElement(file))
+		files[key] = content.copyOf()
+		return this
+	}
+
 	fun fill(key: String, value: JsonElement): ActionDriver {
 		val page = showing()
 		require(page.fields.any { it.key == key }) { "No field $key on the page; it has ${page.fields.map { it.key }}" }
 		_values[key] = value
+		files.remove(key)
 		return this
 	}
 
@@ -133,10 +158,12 @@ class ActionDriver(
 
 	/**
 	 * Closes the dialog and opens the action again from the same place, as Hammer does with an action that
-	 * keeps its runs: the page and its values come back, and the next call carries `resumed`.
+	 * keeps its runs: the page and its values come back, but for file fields, which Hammer does not keep,
+	 * and the next call carries `resumed`.
 	 */
 	fun resume(): ActionDriver {
-		showing()
+		showing().fields.filter { it.type == "file" }.forEach { _values[it.key] = JsonNull }
+		files.clear()
 		errors = emptyMap()
 		resumed = true
 		return this
@@ -166,8 +193,15 @@ class ActionDriver(
 		)
 		resumed = false
 		_requests += request
+		val outer = host
+		host = ActionFileHost(outer, files.toMap())
+		val handled = try {
+			handle(request)
+		} finally {
+			host = outer
+		}
 		// Through JSON and back, so the driver sees what Hammer would.
-		val reply = json.decodeFromString(ActionReply.serializer(), (handle(request) ?: ActionReply()).toJson())
+		val reply = json.decodeFromString(ActionReply.serializer(), (handled ?: ActionReply()).toJson())
 		refuse(reply)?.let { throw IllegalStateException("Hammer would fail this call: $it") }
 		reply.message?.let { _messages += it }
 		errors = emptyMap()
@@ -189,12 +223,14 @@ class ActionDriver(
 	private fun show(page: ActionReply.Page) {
 		this.page = page
 		_values.clear()
+		files.clear()
 		page.fields.forEach { _values[it.key] = it.default?.let { default -> initialValue(it, default) } ?: emptyValue(it) }
 	}
 
 	private fun end(open: ActionReply.Open?) {
 		page = null
 		_values.clear()
+		files.clear()
 		opened = open
 		ended = true
 	}
@@ -225,14 +261,40 @@ class ActionDriver(
 					else -> null
 				}
 			}
+			"file" -> {
+				val file = if (value == null || value == JsonNull) null else pickedFile(field, value) ?: return "Not a file"
+				val maxBytes = (field.maxMib ?: ActionReply.Field.FILE_DEFAULT_MIB).toLong() * MIB
+				when {
+					file == null -> "Required".takeIf { field.required }
+					file.size > maxBytes -> "Larger than ${field.maxMib ?: ActionReply.Field.FILE_DEFAULT_MIB} MiB"
+					field.extensions.isNotEmpty() && file.extension !in field.extensions -> "Not one of its extensions"
+					else -> null
+				}
+			}
 			else -> null
 		}
 	}
 
+	/**
+	 * A file field's value, when it is one Hammer would send: under its own key, its extension its name's,
+	 * and its size that of the bytes picked.
+	 */
+	private fun pickedFile(field: ActionReply.Field, value: JsonElement): PickedFile? {
+		val file = try {
+			json.decodeFromJsonElement(PickedFile.serializer(), value)
+		} catch (e: IllegalArgumentException) {
+			return null
+		}
+		val bytes = files[field.key] ?: return null
+		return file.takeIf { it.key == field.key && it.extension == extensionOf(it.name) && it.size == bytes.size.toLong() }
+	}
+
 	companion object {
 		private const val STATE_MAX = 1024 * 1024
+		private const val MIB = 1024L * 1024
 		private val PLACES = setOf("project", "scene", "note", "entry", "event")
-		private val TYPES = setOf("text", "bool", "int", "choice", "scenes", "entity")
+		private val TYPES = setOf("text", "bool", "int", "choice", "scenes", "entity", "file")
+		private val EXTENSION = Regex("[a-z0-9]{1,16}")
 		private val KINDS = setOf("scene", "note", "entry", "event")
 		private val ENTRY_TYPES = setOf("person", "place", "thing", "event", "idea")
 
@@ -272,6 +334,7 @@ class ActionDriver(
 			"int" -> JsonPrimitive(field.min ?: 0)
 			"choice" -> JsonPrimitive(field.options.first().value)
 			"scenes", "entity" -> if (field.multiple) JsonArray(emptyList()) else JsonNull
+			"file" -> JsonNull
 			else -> JsonPrimitive("")
 		}
 
@@ -296,6 +359,8 @@ class ActionDriver(
 			}
 		}
 
+		private fun extensionOf(name: String) = name.substringAfterLast('.', "").lowercase()
+
 		private fun allows(field: ActionReply.Field, ref: EntityRef) = field.kinds.isEmpty() || ref.kind in field.kinds
 
 		private fun refuse(fields: List<ActionReply.Field>): String? = fields.firstNotNullOfOrNull { field ->
@@ -303,6 +368,20 @@ class ActionDriver(
 				field.type !in TYPES -> "field ${field.key} has the unknown type ${field.type}"
 				field.type == "choice" && field.options.isEmpty() -> "choice ${field.key} has no options"
 				field.type == "entity" -> refuseEntity(field)
+				field.type == "file" -> refuseFile(field)
+				else -> null
+			}
+		}
+
+		private fun refuseFile(field: ActionReply.Field): String? {
+			val extension = field.extensions.find { !EXTENSION.matches(it) }
+			val maxMib = field.maxMib
+			return when {
+				extension != null -> "file ${field.key} has the extension '$extension', not lowercase letters and digits without the dot"
+				maxMib != null && maxMib !in 1..ActionReply.Field.FILE_MAX_MIB ->
+					"file ${field.key} has max_mib $maxMib, not from 1 to ${ActionReply.Field.FILE_MAX_MIB}"
+				field.default != null -> "file ${field.key} has a default, which a file field cannot have"
+				field.multiple -> "file ${field.key} has multiple, but a file field takes one file"
 				else -> null
 			}
 		}
@@ -330,5 +409,42 @@ class ActionDriver(
 			reply.open?.let { if (it.place !in PLACES) return "it opens the unknown place ${it.place}" }
 			return null
 		}
+	}
+}
+
+/** [inner], but answering `action.file` with [files] by key, as Hammer does during an action call. */
+private class ActionFileHost(private val inner: HammerHost, private val files: Map<String, ByteArray>) : HammerHost by inner {
+	override fun dispatch(request: String): String {
+		check(operation(request).first != FILE_OPERATION) { "$FILE_OPERATION replies with bytes: call it with callBytes" }
+		return inner.dispatch(request)
+	}
+
+	override fun dispatchBytes(request: String, body: ByteArray?): BytesReply {
+		val (name, input) = operation(request)
+		if (name != FILE_OPERATION) return inner.dispatchBytes(request, body)
+		val key = (input["key"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+		val error = when {
+			body != null -> "InvalidInput" to "$FILE_OPERATION takes no bytes"
+			key == null -> "InvalidInput" to "$FILE_OPERATION needs the file field's key"
+			key !in files -> "NotFound" to "No file under $key in this call"
+			else -> return BytesReply("""{"output":{}}""", files.getValue(key).copyOf())
+		}
+		val reply = buildJsonObject {
+			putJsonObject("error") {
+				put("kind", error.first)
+				put("message", error.second)
+			}
+		}
+		return BytesReply(reply.toString(), null)
+	}
+
+	private fun operation(request: String): Pair<String?, JsonObject> {
+		val parsed = json.parseToJsonElement(request).jsonObject
+		val input = parsed["input"] as? JsonObject ?: JsonObject(emptyMap())
+		return (parsed["operation"] as? JsonPrimitive)?.content to input
+	}
+
+	private companion object {
+		const val FILE_OPERATION = "action.file"
 	}
 }

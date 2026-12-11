@@ -69,10 +69,13 @@ class RustGenerator(private val api: Api) {
 		val signature = "pub fn ${ident(snakeCase(op.segments.last()))}(${params.joinToString(", ")}) -> crate::Result<$output>"
 		line("$indent$signature {")
 		val inner = "$indent    "
-		val lifetime = if (required.any { '&' in it.type.borrowed() }) "<'a>" else ""
+		// Bytes the operation takes go raw after the request, not in its input.
+		val raw = required.find { op.bytes == BytesSide.Input && it.name == CONTENT }
+		val fieldsIn = required - listOfNotNull(raw).toSet()
+		val lifetime = if (fieldsIn.any { '&' in it.type.borrowed() }) "<'a>" else ""
 		line("$inner#[derive(Serialize)]")
 		line("${inner}struct Input$lifetime {")
-		required.forEach { p ->
+		fieldsIn.forEach { p ->
 			rename(inner + "    ", p.name)
 			if (p.type.unwrapped() == Type.Bytes) line("$inner    #[serde(serialize_with = \"crate::base64::serialize\")]")
 			line("$inner    ${ident(snakeCase(p.name))}: ${p.type.borrowed().replace("&", "&'a ")},")
@@ -82,8 +85,13 @@ class RustGenerator(private val api: Api) {
 			line("$inner    options: $options,")
 		}
 		line("$inner}")
-		val fields = required.map { ident(snakeCase(it.name)) } + (if (optional.isNotEmpty()) listOf("options") else emptyList())
-		val call = "crate::call(\"${op.name}\", &Input { ${fields.joinToString(", ")} })"
+		val fields = fieldsIn.map { ident(snakeCase(it.name)) } + (if (optional.isNotEmpty()) listOf("options") else emptyList())
+		val input = "&Input { ${fields.joinToString(", ")} }"
+		val call = when (op.bytes) {
+			BytesSide.Output -> "crate::call_bytes(\"${op.name}\", $input)"
+			BytesSide.Input -> "crate::call_with_bytes(\"${op.name}\", $input, ${ident(snakeCase(CONTENT))})"
+			null -> "crate::call(\"${op.name}\", $input)"
+		}
 		if (op.output == null) {
 			line("$inner$call.map(|_: serde_json::Value| ())")
 		} else {

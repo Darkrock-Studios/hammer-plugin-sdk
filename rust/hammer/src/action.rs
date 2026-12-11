@@ -157,9 +157,10 @@ impl Page {
 
 /// A field of a page. Its value comes back in the next call's input under its key: a string for
 /// `text` and `choice`, a bool, an integer, for `scenes` a list of scene ids (one id or null when
-/// [Field::single]), and for `entity` an [EntityRef] or null (a list of them when [Field::multiple]).
-/// Hammer checks `required`, an `int`'s bounds, a `choice`'s options, and that an `entity`'s picks
-/// exist and match its filters before calling, unless the button pressed skips them.
+/// [Field::single]), for `entity` an [EntityRef] or null (a list of them when [Field::multiple]), and
+/// for `file` a [PickedFile] or null. Hammer checks `required`, an `int`'s bounds, a `choice`'s
+/// options, that an `entity`'s picks exist and match its filters, and a `file`'s size and extension
+/// before calling, unless the button pressed skips them. A `file` field needs Hammer 4.1.
 #[derive(Serialize, Clone)]
 pub struct Field {
     pub key: String,
@@ -168,10 +169,11 @@ pub struct Field {
     pub label: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
-    /// For `text`, not blank; for `scenes`, not empty; for `entity`, a pick.
+    /// For `text`, not blank; for `scenes`, not empty; for `entity` and `file`, a pick.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub required: bool,
-    /// The initial value; none for the kind's own: false, `min` or 0, the first option, "", or none.
+    /// The initial value; none for the kind's own: false, `min` or 0, the first option, "", or none. A
+    /// `file` has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -197,7 +199,20 @@ pub struct Field {
     /// `entity`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub multiple: Option<bool>,
+    /// A `file`'s extensions, lowercase and without the dot, such as `zip`; any file when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub extensions: Vec<String>,
+    /// The largest file a `file` field takes, in MiB, from 1 to [FILE_MAX_MIB]; none for
+    /// [FILE_DEFAULT_MIB].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_mib: Option<u32>,
 }
+
+/// The largest file a `file` field takes when it does not say, in MiB.
+pub const FILE_DEFAULT_MIB: u32 = 8;
+
+/// The most a `file` field's `max_mib` may be.
+pub const FILE_MAX_MIB: u32 = 32;
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
@@ -208,6 +223,7 @@ pub enum FieldKind {
     Choice,
     Scenes,
     Entity,
+    File,
 }
 
 /// What edits a `text` field: an ordinary text field, or the scene editor's, whose value is markdown,
@@ -258,6 +274,8 @@ impl Field {
             entry_types: Vec::new(),
             tags: Vec::new(),
             multiple: None,
+            extensions: Vec::new(),
+            max_mib: None,
         }
     }
 
@@ -289,6 +307,13 @@ impl Field {
     /// picker offers. Hammer shows a default that is gone or does not match as empty.
     pub fn entity(key: impl Into<String>, label: impl Into<String>) -> Field {
         Field::new(key, FieldKind::Entity, label)
+    }
+
+    /// A file the user picks from their device: a [PickedFile], or null until one is picked.
+    /// [Field::extensions] narrows what the picker offers, and Hammer refuses a file larger than
+    /// [Field::max_mib]. Needs Hammer 4.1.
+    pub fn file(key: impl Into<String>, label: impl Into<String>) -> Field {
+        Field::new(key, FieldKind::File, label)
     }
 
     pub fn hint(mut self, hint: impl Into<String>) -> Field {
@@ -325,9 +350,9 @@ impl Field {
         self
     }
 
-    /// An entity as a list of items instead of one.
+    /// An entity as a list of items instead of one. A file field takes one file whatever it says.
     pub fn multiple(mut self) -> Field {
-        self.multiple = (self.kind != FieldKind::Scenes).then_some(true);
+        self.multiple = (!matches!(self.kind, FieldKind::Scenes | FieldKind::File)).then_some(true);
         self
     }
 
@@ -348,6 +373,44 @@ impl Field {
     pub fn tags(mut self, tags: &[&str]) -> Field {
         self.tags = tags.iter().map(|it| it.to_string()).collect();
         self
+    }
+
+    /// The extensions a file may have, lowercase and without the dot, such as `zip`.
+    pub fn extensions(mut self, extensions: &[&str]) -> Field {
+        self.extensions = extensions.iter().map(|it| it.to_string()).collect();
+        self
+    }
+
+    /// The largest file taken, in MiB, from 1 to [FILE_MAX_MIB].
+    pub fn max_mib(mut self, mib: u32) -> Field {
+        self.max_mib = Some(mib);
+        self
+    }
+}
+
+/// A file the user picked in a `file` field: `key` the field's, `name` without its directory,
+/// `extension` lowercase and without the dot (`""` when it has none), and `size` in bytes. Read a field
+/// as `Option<PickedFile>`, or `PickedFile` when it is required, and its bytes with [PickedFile::read].
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+pub struct PickedFile {
+    pub key: String,
+    pub name: String,
+    pub extension: String,
+    pub size: u64,
+}
+
+impl PickedFile {
+    /// A file as Hammer sends it, picked in the field `key`: for tests that fill a file field.
+    pub fn new(key: impl Into<String>, name: impl Into<String>, size: u64) -> PickedFile {
+        let name = name.into();
+        let extension = name.rsplit_once('.').map(|(_, it)| it.to_lowercase()).unwrap_or_default();
+        PickedFile { key: key.into(), name, extension, size }
+    }
+
+    /// The file's bytes, through Hammer's `action.file`. Only the action call given this file can read
+    /// it; any other gets NotFound.
+    pub fn read(&self) -> crate::Result<Vec<u8>> {
+        crate::call_bytes("action.file", &serde_json::json!({"key": self.key}))
     }
 }
 
@@ -535,6 +598,76 @@ mod tests {
                 {"key": "scenes", "type": "scenes", "label": "Scenes"},
             ])
         );
+    }
+
+    #[test]
+    fn a_file_field_writes_its_extensions_and_size_cap() {
+        let fields = vec![
+            Field::file("any", "Any"),
+            Field::file("book", "Book").hint("A zip").required().extensions(&["zip"]).max_mib(FILE_MAX_MIB).multiple(),
+        ];
+        assert_eq!(
+            serde_json::to_value(&fields).unwrap(),
+            json!([
+                {"key": "any", "type": "file", "label": "Any"},
+                {"key": "book", "type": "file", "label": "Book", "hint": "A zip", "required": true,
+                 "extensions": ["zip"], "max_mib": 32},
+            ])
+        );
+    }
+
+    #[test]
+    fn file_values_read_the_shared_cases() {
+        let cases = include_str!("../../../tests/files.txt");
+        for line in cases.lines().filter(|line| !line.is_empty() && !line.starts_with('#')) {
+            let (value, expected) = line.split_once('\t').unwrap();
+            let read = match serde_json::from_str::<Option<PickedFile>>(value) {
+                Ok(None) => "none".to_string(),
+                Ok(Some(file)) => {
+                    let extension = if file.extension.is_empty() { "-" } else { &file.extension };
+                    format!("{} {} {}", file.key, extension, file.size)
+                }
+                Err(_) => "invalid".to_string(),
+            };
+            assert_eq!(read, expected, "{line}");
+        }
+    }
+
+    #[test]
+    fn file_input_reads_as_a_picked_file() {
+        #[derive(Deserialize)]
+        struct Upload {
+            book: Option<PickedFile>,
+        }
+        let request = |input: Value| -> Request {
+            serde_json::from_value(json!({"action": "import", "project": "Storm", "input": input})).unwrap()
+        };
+        let upload: Upload =
+            request(json!({"book": {"key": "book", "name": "Book One.zip", "extension": "zip", "size": 3}}))
+                .input()
+                .unwrap();
+        assert_eq!(upload.book, Some(PickedFile::new("book", "Book One.zip", 3)));
+        let none: Upload = request(json!({"book": null})).input().unwrap();
+        assert!(none.book.is_none());
+        assert_eq!(PickedFile::new("f", "README", 0).extension, "");
+        assert_eq!(PickedFile::new("f", "notes.tar.GZ", 0).extension, "gz");
+    }
+
+    #[test]
+    fn a_picked_file_reads_its_bytes_through_action_file() {
+        use crate::host_tests::{kernel, message, request_parts};
+        kernel::serve(|request| {
+            let (json, body) = request_parts(request);
+            assert_eq!(json, json!({"operation": "action.file", "input": {"key": "book"}}));
+            assert_eq!(body, None);
+            message(&json!({"output": {}}), Some(b"PK\x03\x00"))
+        });
+        assert_eq!(PickedFile::new("book", "Book.zip", 4).read().unwrap(), b"PK\x03\x00");
+
+        kernel::serve(|_| message(&json!({"error": {"kind": "NotFound", "message": "No file book"}}), None));
+        let error = PickedFile::new("book", "Book.zip", 4).read().unwrap_err();
+        assert_eq!(error.to_string(), "NotFound: No file book");
+        assert_eq!(kernel::live(), 0);
     }
 
     #[test]

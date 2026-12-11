@@ -31,6 +31,7 @@ private val BASE64_BYTES = ClassName("hammer", "Base64Bytes")
 private val ENUM_SERIALIZER = ClassName("hammer", "OperationEnumSerializer")
 private val OPERATION = MemberName("hammer", "operation")
 private val OPERATION_VALUE = MemberName("hammer", "operationValue")
+private val CALL_BYTES = MemberName("hammer", "callBytes")
 private const val HEADER = "Generated from api/operations.json by kotlin/codegen: regenerate rather than edit."
 
 /** Writes `hammer.ops`: a data class or enum for each type, and a function for each operation under [ROOT]. */
@@ -145,7 +146,8 @@ class KotlinGenerator(private val api: Api) {
 			p.kdoc()?.let { fn.addKdoc("@param %L %L\n", p.name, it) }
 		}
 		val input = CodeBlock.builder().add("%M {\n", BUILD_JSON_OBJECT).indent()
-		params.forEach { p ->
+		// Bytes the operation takes go raw after the request, not in its input.
+		params.filterNot { op.bytes == BytesSide.Input && it.name == CONTENT }.forEach { p ->
 			val value = if (p.type.unwrapped() == Type.Bytes) {
 				CodeBlock.of("%M(%N, %T)", OPERATION_VALUE, p.name, BASE64_BYTES)
 			} else {
@@ -159,11 +161,18 @@ class KotlinGenerator(private val api: Api) {
 		}
 		input.unindent().add("}")
 		val output = op.output
+		val body = input.build()
+		val typed = if (output == null) CodeBlock.of("<%T>", JSON_ELEMENT) else CodeBlock.of("")
+		val call = when (op.bytes) {
+			BytesSide.Output -> CodeBlock.of("%M(%S, %L)", CALL_BYTES, op.name, body)
+			BytesSide.Input -> CodeBlock.of("%M%L(%S, %L, %N)", OPERATION, typed, op.name, body, CONTENT)
+			null -> CodeBlock.of("%M%L(%S, %L)", OPERATION, typed, op.name, body)
+		}
 		if (output == null) {
-			fn.addStatement("%M<%T>(%S, %L)", OPERATION, JSON_ELEMENT, op.name, input.build())
+			fn.addStatement("%L", call)
 		} else {
 			fn.returns(output.kotlin(true))
-			fn.addStatement("return %M(%S, %L)", OPERATION, op.name, input.build())
+			fn.addStatement("return %L", call)
 		}
 		return fn.build()
 	}

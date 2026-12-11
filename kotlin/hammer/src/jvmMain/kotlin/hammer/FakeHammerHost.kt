@@ -2,16 +2,21 @@ package hammer
 
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import java.io.File
+import kotlin.io.encoding.Base64
 
 /**
  * A stand-in for Hammer in JVM tests: [operations] answer calls by name, and [cache] is the plugin's
  * cache. An operation with no handler fails as NotFound; a handler throws [OperationException] to fail.
+ * Operations that carry bytes, as `"bytes"` in their descriptor says, answer from [bytesInput], given the
+ * input without `content` and the bytes, sent raw or as base64 `content`; or from [bytesOutput], whose
+ * bytes come back raw after an output of `{}`. Bytes sent to any other operation fail as InvalidInput.
  * Resources are read from [resourceDirectory], by default the plugin's own `resources/`, since Gradle
  * runs tests in the project's directory. [services] answer requests to the sync server's services by
  * name; one with no handler is not permitted, and a handler throws [ServerException] to fail. Requests
@@ -23,28 +28,51 @@ class FakeHammerHost(
 	private val operations: Map<String, (JsonObject) -> JsonElement> = emptyMap(),
 	private val resourceDirectory: File = File("resources"),
 	private val services: Map<String, (ServiceCall) -> ServerResponse> = emptyMap(),
+	private val bytesInput: Map<String, (JsonObject, ByteArray) -> JsonElement> = emptyMap(),
+	private val bytesOutput: Map<String, (JsonObject) -> ByteArray> = emptyMap(),
 ) : HammerHost {
 	val cache = mutableMapOf<String, ByteArray>()
 	val logged = mutableListOf<Pair<LogLevel, String>>()
 	val progress = mutableListOf<JsonObject>()
 	val serviceCalls = mutableListOf<ServiceCall>()
 
+	// Hammer always sends an output's bytes raw, which a reply read as text alone cannot hold.
 	override fun dispatch(request: String): String {
+		val reply = dispatchBytes(request, null)
+		check(reply.body == null) {
+			"${json.parseToJsonElement(request).jsonObject["operation"]} replies with bytes: call it with callBytes"
+		}
+		return reply.json
+	}
+
+	override fun dispatchBytes(request: String, body: ByteArray?): BytesReply {
 		val parsed = json.parseToJsonElement(request).jsonObject
 		val name = parsed.getValue("operation").jsonPrimitive.content
 		val input = parsed["input"] as? JsonObject ?: JsonObject(emptyMap())
-		val reply = try {
-			val handler = operations[name] ?: throw OperationException("NotFound", "No operation $name")
-			buildJsonObject { put("output", handler(input)) }
+		return try {
+			val takes = bytesInput[name]
+			val gives = bytesOutput[name]
+			when {
+				takes != null -> BytesReply(output(takes(JsonObject(input - "content"), content(name, input, body))), null)
+				gives != null -> {
+					if (body != null) throw OperationException("InvalidInput", "$name takes no bytes")
+					BytesReply(output(JsonObject(emptyMap())), gives(input))
+				}
+				else -> {
+					val handler = operations[name] ?: throw OperationException("NotFound", "No operation $name")
+					if (body != null) throw OperationException("InvalidInput", "$name takes no bytes")
+					BytesReply(output(handler(input)), null)
+				}
+			}
 		} catch (e: OperationException) {
-			buildJsonObject {
+			val error = buildJsonObject {
 				putJsonObject("error") {
 					put("kind", e.kind)
 					put("message", e.message)
 				}
 			}
+			BytesReply(error.toString(), null)
 		}
-		return reply.toString()
 	}
 
 	override fun cacheGet(key: ByteArray): ByteArray? = cache[key.decodeToString()]
@@ -98,6 +126,24 @@ class FakeHammerHost(
 
 	override fun progress(report: String) {
 		progress += json.parseToJsonElement(report).jsonObject
+	}
+}
+
+private fun output(value: JsonElement) = buildJsonObject { put("output", value) }.toString()
+
+// An operation taking bytes has them raw after the request or, from a JSON-only caller, as base64 content.
+private fun content(name: String, input: JsonObject, body: ByteArray?): ByteArray {
+	val content = input["content"]
+	if (body != null) {
+		if (content != null) throw OperationException("InvalidInput", "$name takes its bytes raw or as content, not both")
+		return body
+	}
+	val text = (content as? JsonPrimitive)?.takeIf { it.isString }?.content
+		?: throw OperationException("InvalidInput", "$name needs its bytes, raw or as content")
+	return try {
+		Base64.decode(text)
+	} catch (e: IllegalArgumentException) {
+		throw OperationException("InvalidInput", "$name's content is not base64")
 	}
 }
 

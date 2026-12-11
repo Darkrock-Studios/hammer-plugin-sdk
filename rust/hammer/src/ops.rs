@@ -82,6 +82,19 @@ pub struct Backups {
     pub backups: Vec<Backup>,
 }
 
+/// A value this kit doesn't know, from a later Hammer, reads as [`BytesSide::Unknown`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BytesSide {
+    #[default]
+    #[serde(rename = "input")]
+    Input,
+    #[serde(rename = "output")]
+    Output,
+    /// A value this kit doesn't know. Hammer rejects it as an input.
+    #[serde(other)]
+    Unknown,
+}
+
 /// A value this kit doesn't know, from a later Hammer, reads as [`Cadence::Unknown`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Cadence {
@@ -465,6 +478,9 @@ pub struct OperationDescriptor {
     pub scope: OperationScope,
     pub input: BTreeMap<String, serde_json::Value>,
     pub output: BTreeMap<String, serde_json::Value>,
+    /// The side whose `content` a plugin sends or gets raw, after the dispatch message; left out for neither.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub bytes: Option<BytesSide>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1462,6 +1478,18 @@ pub mod image {
         crate::call("image.add", &Input { project, name, extension, content })
     }
 
+    /// One image's bytes. A plugin gets them raw after the reply.
+    ///
+    /// Needs `image.bytes` or `content:read` in the manifest's `[permissions]`.
+    pub fn bytes(project: &str, id: i32) -> crate::Result<Vec<u8>> {
+        #[derive(Serialize)]
+        struct Input<'a> {
+            project: &'a str,
+            id: i32,
+        }
+        crate::call_bytes("image.bytes", &Input { project, id })
+    }
+
     /// Delete an image for good, first taking it out of every entry and text that uses it, and the project cover.
     ///
     /// Needs `image.delete` (by name) in the manifest's `[permissions]`.
@@ -1523,6 +1551,44 @@ pub mod image {
             content: &'a [u8],
         }
         crate::call("image.replace", &Input { project, id, extension, content })
+    }
+
+    /// The `image.add` operations.
+    pub mod add {
+        use super::*;
+
+        /// Add an image to a project, a plugin sending its bytes raw after the request. The extension is jpg, jpeg, png, webp, or svg, and must match the image.
+        ///
+        /// Needs `image.add.bytes` or `content:write` in the manifest's `[permissions]`.
+        pub fn bytes(project: &str, name: &str, extension: &str, content: &[u8]) -> crate::Result<ImageSummary> {
+            #[derive(Serialize)]
+            struct Input<'a> {
+                project: &'a str,
+                name: &'a str,
+                extension: &'a str,
+            }
+            crate::call_with_bytes("image.add.bytes", &Input { project, name, extension }, content)
+        }
+
+    }
+
+    /// The `image.replace` operations.
+    pub mod replace {
+        use super::*;
+
+        /// Replace an image's bytes, keeping its id, a plugin sending them raw after the request, so everything that uses it shows the new image. The extension is jpg, jpeg, png, webp, or svg, and must match the image.
+        ///
+        /// Needs `image.replace.bytes` or `content:write` in the manifest's `[permissions]`.
+        pub fn bytes(project: &str, id: i32, extension: &str, content: &[u8]) -> crate::Result<ImageSummary> {
+            #[derive(Serialize)]
+            struct Input<'a> {
+                project: &'a str,
+                id: i32,
+                extension: &'a str,
+            }
+            crate::call_with_bytes("image.replace.bytes", &Input { project, id, extension }, content)
+        }
+
     }
 
 }

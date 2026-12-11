@@ -1,6 +1,6 @@
 [package]
 name = "hammer-plugin-kit"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Write plugins for the Hammer editor in Rust: Hammer's imports, typed operations, and the export, action, and text check types."
