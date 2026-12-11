@@ -510,6 +510,14 @@ class ActionDriverTest {
 	}
 
 	@Test
+	fun `a field other than markdown needs a label, if an empty one`() {
+		fun field(json: String) = Json.decodeFromString(ActionReply.Field.serializer(), json)
+		fun open(field: ActionReply.Field) = ActionDriver("word", ::word, fields = listOf(field)).open()
+		assertFailsWith<IllegalStateException> { open(field("""{"key":"a","type":"text"}""")) }
+		open(field("""{"key":"a","type":"text","label":""}"""))
+	}
+
+	@Test
 	fun `errors about a markdown field are the page's`() {
 		val page = ActionReply(ActionReply.Page(fields = listOf(ActionReply.Field.markdown("intro", "## Grammar"), nameField), buttons = listOf(ActionReply.Button("go", "Go"))))
 		val driver = ActionDriver("word", { request -> if (request.button == "go") ActionReply(errors = mapOf("intro" to "Too short")) else page }).open()

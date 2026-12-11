@@ -308,8 +308,8 @@ picked. Field types are:
 `on_change = true` on a `bool`, `choice`, `scenes`, or `entity` field calls the action when it changes;
 see [A page that changes as you pick](#a-page-that-changes-as-you-pick).
 
-Every field but a markdown one has a `key` and a `label`, and may have a `hint` and, but for a file, a `default`, its
-starting value; `required = true` insists on a text that is not blank, at least one scene, or an item
+Every field has a `key`, and every one but a markdown field a `label`. Those may also have a `hint` and,
+but for a file, a `default`, its starting value; `required = true` insists on a text that is not blank, at least one scene, or an item
 or file picked. Hammer checks these, an int's bounds, a choice's options, an entity's picks, and a
 file's size and extension before calling. Action fields
 say `text` where settings say `string`.

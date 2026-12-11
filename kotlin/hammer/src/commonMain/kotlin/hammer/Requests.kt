@@ -243,6 +243,7 @@ class ActionReply(
 	) {
 		/** Empty for a markdown field. */
 		val label: String get() = labelKey.orEmpty()
+		internal val hasLabel: Boolean get() = labelKey != null
 
 		/** Whether the value is a list: by default for scenes, not for an entity. */
 		val multiple: Boolean get() = multipleKey ?: (type == "scenes")

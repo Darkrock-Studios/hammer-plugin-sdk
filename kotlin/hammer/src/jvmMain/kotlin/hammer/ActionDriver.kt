@@ -375,6 +375,7 @@ class ActionDriver(
 		private fun refuse(fields: List<ActionReply.Field>): String? = fields.firstNotNullOfOrNull { field ->
 			when {
 				field.type !in TYPES -> "field ${field.key} has the unknown type ${field.type}"
+				field.type != "markdown" && !field.hasLabel -> "field ${field.key} has no label"
 				field.onChange && field.type !in CHANGE_TYPES -> "field ${field.key} is ${field.type}, which cannot have on_change"
 				field.type == "markdown" && field.markdown.isNullOrBlank() -> "markdown ${field.key} has no markdown"
 				field.type == "choice" && field.options.isEmpty() -> "choice ${field.key} has no options"
