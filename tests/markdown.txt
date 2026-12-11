@@ -1,0 +1,16 @@
+# How every kit's markdown text escapes plain text for Markdown: each case is the text, a tab, and what
+# it becomes. \u{...} is a code point. The Kotlin, Rust, and C kits' tests all read this file.
+
+plain words	plain words
+*Lord* of_the_Rings	\*Lord\* of\_the\_Rings
+[x](y) <b> #1 !	\[x\](y) \<b\> \#1 !
+a|b ~c~ =d \e `f`	a\|b \~c\~ \=d \\e \`f\`
+- Rex	\- Rex
++1 and -1	\+1 and -1
+  - indented	  \- indented
+1. Alice	1\. Alice
+12) Bob	12\) Bob
+1999 was a year	1999 was a year
+v1. not a list	v1. not a list
+a\u{A}- b\u{A}2. c\u{A}d - e	a\u{A}\- b\u{A}2\. c\u{A}d - e
+Café № 9 · naïve	Café № 9 · naïve
