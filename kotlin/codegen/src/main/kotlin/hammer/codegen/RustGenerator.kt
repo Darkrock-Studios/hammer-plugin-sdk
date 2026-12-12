@@ -62,7 +62,7 @@ class RustGenerator(private val api: Api) {
 		}
 		doc(indent, op.description.trimEnd())
 		line("$indent///")
-		doc(indent, "Needs ${op.permission} in the manifest's `[permissions]`.")
+		doc(indent, "Needs ${op.permission} in the manifest's `[permissions]`. Since ${op.since}.")
 		val params = required.map { "${ident(snakeCase(it.name))}: ${it.type.borrowed()}" } +
 			(if (optional.isNotEmpty()) listOf("options: $options") else emptyList())
 		val output = op.output?.owned() ?: "()"

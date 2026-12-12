@@ -11,7 +11,7 @@ import kotlin.test.assertFalse
 class GeneratorTest {
 	private fun api(input: String, output: String) = readApi(
 		"""{"operations": [{"name": "thing.get", "description": "Gets a thing.", "access": "read", "scope": "content",
-			"input": $input, "output": $output}]}"""
+			"x-since": "1.0.0", "input": $input, "output": $output}]}"""
 	)
 
 	private val noInput = """{"type": "object", "properties": {}, "x-name": "NoInput"}"""
@@ -40,8 +40,8 @@ class GeneratorTest {
 		assertContains(rust, "group: Option<&'a str>,")
 	}
 
-	private fun op(name: String, input: String, output: String, bytes: String? = null) =
-		"""{"name": "$name", "description": "$name.", "access": "write", "scope": "content", "input": $input, "output": $output""" +
+	private fun op(name: String, input: String, output: String, bytes: String? = null, since: String = "1.1.0") =
+		"""{"name": "$name", "description": "$name.", "access": "write", "scope": "content", "x-since": "$since", "input": $input, "output": $output""" +
 			(bytes?.let { """, "bytes": "$it"}""" } ?: "}")
 
 	private val addInput = """{"type": "object", "properties": {"project": {"type": "string"}, "name": {"type": "string"},
@@ -53,7 +53,7 @@ class GeneratorTest {
 		"required": ["content"], "x-name": "Content"}"""
 
 	private val bytesApi = readApi(
-		"""{"operations": [${op("image.add", addInput, summary)}, ${op("image.add.bytes", addInput, summary, "input")},
+		"""{"operations": [${op("image.add", addInput, summary, since = "1.0.0")}, ${op("image.add.bytes", addInput, summary, "input")},
 			${op("image.bytes", idInput, content, "output")}]}"""
 	)
 
@@ -72,6 +72,15 @@ class GeneratorTest {
 	}
 
 	@Test
+	fun `an operation names the kit version it first shipped in`() {
+		assertEquals(listOf("1.0.0", "1.1.0", "1.1.0"), bytesApi.operations.map { it.since })
+		assertFailsWith<IllegalArgumentException> { readApi("""{"operations": [${op("image.add", addInput, summary, since = "4.1")}]}""") }
+		assertFailsWith<NoSuchElementException> {
+			readApi("""{"operations": [${op("image.add", addInput, summary).replace(""""x-since": "1.1.0", """, "")}]}""")
+		}
+	}
+
+	@Test
 	fun `Kotlin sends and gets bytes raw, beside a function of the same name`() {
 		val dir = File(createTempDirectory().toFile(), "hammer/ops")
 		KotlinGenerator(bytesApi).write(dir)
@@ -84,6 +93,7 @@ class GeneratorTest {
 		assertFalse("put(\"content\"" in addBytes)
 		assertContains(kotlin, "public fun bytes(project: String, id: Int): ByteArray = callBytes(\"image.bytes\", buildJsonObject {")
 		assertContains(kotlin, "import hammer.callBytes")
+		assertContains(kotlin, "@since 1.1.0\n\t */\n\tpublic fun bytes(project: String, id: Int)")
 	}
 
 	@Test
@@ -99,5 +109,6 @@ class GeneratorTest {
 		assertContains(addBytes, "crate::call_with_bytes(\"image.add.bytes\", &Input { project, name }, content)")
 		assertContains(rust, "    pub fn bytes(project: &str, id: i32) -> crate::Result<Vec<u8>> {")
 		assertContains(rust, "crate::call_bytes(\"image.bytes\", &Input { project, id })")
+		assertContains(rust, "    /// Needs `image.add` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.\n    pub fn add(")
 	}
 }
