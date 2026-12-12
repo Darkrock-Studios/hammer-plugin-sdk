@@ -11,10 +11,12 @@ import kotlinx.serialization.descriptors.SerialKind
 import kotlinx.serialization.descriptors.StructureKind
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import kotlin.test.Test
 
@@ -24,6 +26,9 @@ class DumpOperationsTest {
 	private companion object {
 		/** The host's name for an object or enum type. */
 		const val NAME_KEY = "x-name"
+
+		/** The kit version an operation first shipped in. */
+		const val SINCE_KEY = "x-since"
 	}
 
 	@Test
@@ -33,8 +38,30 @@ class DumpOperationsTest {
 			val d = op.descriptor()
 			d.copy(input = annotate(op.input.descriptor, d.input), output = annotate(op.output.descriptor, d.output))
 		}
-		File("build/operations.json").writeText(Json { prettyPrint = true }.encodeToString(OperationList.serializer(), OperationList(ops)))
+		val json = Json { prettyPrint = true }
+		val list = json.encodeToJsonElement(OperationList.serializer(), OperationList(ops)).jsonObject
+		val stamped = list.getValue("operations").jsonArray.map { stampSince(it.jsonObject) }
+		File("build/operations.json").writeText(json.encodeToString(JsonObject(list + ("operations" to JsonArray(stamped)))))
 	}
+
+	/**
+	 * Adds [SINCE_KEY] after the operation's scope: the SDK snapshot's value, or the kit version about to
+	 * ship for an operation that snapshot lacks. dump-operations.sh puts both in ../sdk.
+	 */
+	private fun stampSince(op: JsonObject): JsonObject {
+		val since = previousSince[op.getValue("name").jsonPrimitive.content] ?: JsonPrimitive(kitVersion)
+		return JsonObject(op.entries.flatMap { (key, value) ->
+			if (key == "scope") listOf(key to value, SINCE_KEY to since) else listOf(key to value)
+		}.toMap())
+	}
+
+	private val previousSince: Map<String, JsonElement> by lazy {
+		Json.parseToJsonElement(File("../sdk/operations.json").readText()).jsonObject.getValue("operations").jsonArray
+			.mapNotNull { op -> op.jsonObject[SINCE_KEY]?.let { op.jsonObject.getValue("name").jsonPrimitive.content to it } }
+			.toMap()
+	}
+
+	private val kitVersion: String by lazy { File("../sdk/kit-version").readText().trim() }
 
 	private fun readDocs(source: String) {
 		val header = Regex("""class\s+(\w+)\s*\(""")

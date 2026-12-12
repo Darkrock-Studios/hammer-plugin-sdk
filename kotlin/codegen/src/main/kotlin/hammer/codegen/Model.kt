@@ -48,6 +48,8 @@ data class Operation(
 	val output: Type?,
 	/** The side whose `content` a plugin sends or gets as raw bytes after the JSON, or null for neither. */
 	val bytes: BytesSide? = null,
+	/** The kit version it first shipped in. */
+	val since: String,
 ) {
 	val segments: List<String> = name.split('.')
 
@@ -113,6 +115,7 @@ fun readApi(text: String): Api {
 				else -> reader.type(output)
 			},
 			bytes = bytes,
+			since = op.string(SINCE).also { require(VERSION.matches(it)) { "$name's $SINCE isn't a version: $it" } },
 		)
 	}
 	return Api(operations, decls)
@@ -183,6 +186,8 @@ private class SchemaReader(val decls: MutableMap<String, Decl>, val enumNames: M
 
 /** The host's name for an object or enum type, added by the snapshot's dumper. */
 private const val NAME = "x-name"
+private const val SINCE = "x-since"
+private val VERSION = Regex("""\d+\.\d+\.\d+""")
 
 /** `{}`, as an operation with nothing to return describes its output; anything else is typed. */
 private fun JsonObject.isEmptyObject() =

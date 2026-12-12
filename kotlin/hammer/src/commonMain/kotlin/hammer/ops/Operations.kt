@@ -107,6 +107,7 @@ public object Hammer {
 	 * Search a project's scenes, notes, encyclopedia, and timeline. #tag in the query filters by tag.
 	 *
 	 * Needs `search` or `content:read` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun search(
 		project: String,
@@ -125,6 +126,7 @@ public object AccountOperations {
 	 *
 	 * Needs `account.status` or `account:read` in the manifest's `[permissions]`.
 	 * @param check Ask the server whether the stored token is still good; needs the network.
+	 * @since 1.0.0
 	 */
 	public fun status(check: Boolean? = null): AccountStatus = operation("account.status", buildJsonObject {
 		if (check != null) put("check", operationValue(check))
@@ -137,6 +139,7 @@ public object BackupOperations {
 	 *
 	 * Needs `backup.create` or `content:write` in the manifest's `[permissions]`.
 	 * @param project The project's name, or its server project id.
+	 * @since 1.0.0
 	 */
 	public fun create(project: String): Backup = operation("backup.create", buildJsonObject {
 		put("project", operationValue(project))
@@ -147,6 +150,7 @@ public object BackupOperations {
 	 *
 	 * Needs `backup.list` or `content:read` in the manifest's `[permissions]`.
 	 * @param project The project's name, or its server project id.
+	 * @since 1.0.0
 	 */
 	public fun list(project: String): Backups = operation("backup.list", buildJsonObject {
 		put("project", operationValue(project))
@@ -158,6 +162,7 @@ public object DraftOperations {
 	 * Replace a scene's text with one of its drafts, saving the replaced text as a draft first.
 	 *
 	 * Needs `draft.apply` or `content:prose` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun apply(project: String, id: Int): DraftApplied = operation("draft.apply", buildJsonObject {
 		put("project", operationValue(project))
@@ -168,6 +173,7 @@ public object DraftOperations {
 	 * Save a scene's current text as a named draft.
 	 *
 	 * Needs `draft.create` or `content:write` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun create(
 		project: String,
@@ -183,6 +189,7 @@ public object DraftOperations {
 	 * Delete a draft for good.
 	 *
 	 * Needs `draft.delete` (by name) in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun delete(project: String, id: Int): DraftInfo = operation("draft.delete", buildJsonObject {
 		put("project", operationValue(project))
@@ -193,6 +200,7 @@ public object DraftOperations {
 	 * A scene's saved drafts, oldest first.
 	 *
 	 * Needs `draft.list` or `content:read` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun list(project: String, sceneId: Int): Drafts = operation("draft.list", buildJsonObject {
 		put("project", operationValue(project))
@@ -203,6 +211,7 @@ public object DraftOperations {
 	 * A draft's markdown.
 	 *
 	 * Needs `draft.read` or `content:read` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun read(project: String, id: Int): DraftText = operation("draft.read", buildJsonObject {
 		put("project", operationValue(project))
@@ -221,6 +230,7 @@ public object EntryOperations {
 	 *
 	 * Needs `entry.create` or `content:write` in the manifest's `[permissions]`.
 	 * @param aliases Other names the entry goes by, matched in scenes like its name.
+	 * @since 1.0.0
 	 */
 	public fun create(
 		project: String,
@@ -242,6 +252,7 @@ public object EntryOperations {
 	 * Delete an encyclopedia entry for good. Its images stay in the project.
 	 *
 	 * Needs `entry.delete` (by name) in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun delete(project: String, id: Int): EntrySummary = operation("entry.delete", buildJsonObject {
 		put("project", operationValue(project))
@@ -252,6 +263,7 @@ public object EntryOperations {
 	 * A project's encyclopedia entries, with their aliases, optionally only one type or those with a tag.
 	 *
 	 * Needs `entry.list` or `content:read` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun list(
 		project: String,
@@ -267,6 +279,7 @@ public object EntryOperations {
 	 * An encyclopedia entry, with the scenes confirmed to reference it.
 	 *
 	 * Needs `entry.read` or `content:read` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun read(project: String, id: Int): Entry = operation("entry.read", buildJsonObject {
 		put("project", operationValue(project))
@@ -277,6 +290,7 @@ public object EntryOperations {
 	 * Replace an encyclopedia entry's text, and its name, tags, or aliases when given.
 	 *
 	 * Needs `entry.update` or `content:write` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun update(
 		project: String,
@@ -301,6 +315,7 @@ public object EntryImagesOperations {
 	 *
 	 * Needs `entry.images.add` or `content:write` in the manifest's `[permissions]`.
 	 * @param id The entry.
+	 * @since 1.0.0
 	 */
 	public fun add(
 		project: String,
@@ -318,6 +333,7 @@ public object EntryImagesOperations {
 	 * Needs `entry.images.import` or `content:write` in the manifest's `[permissions]`.
 	 * @param id The entry.
 	 * @param extension One of [ImageFormat.ALLOWED_EXTENSIONS].
+	 * @since 1.0.0
 	 */
 	public fun `import`(
 		project: String,
@@ -335,6 +351,7 @@ public object EntryImagesOperations {
 	 * The images an encyclopedia entry shows, primary first.
 	 *
 	 * Needs `entry.images.list` or `content:read` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun list(project: String, id: Int): EntryImages = operation("entry.images.list", buildJsonObject {
 		put("project", operationValue(project))
@@ -346,6 +363,7 @@ public object EntryImagesOperations {
 	 *
 	 * Needs `entry.images.primary` or `content:write` in the manifest's `[permissions]`.
 	 * @param id The entry.
+	 * @since 1.0.0
 	 */
 	public fun primary(
 		project: String,
@@ -362,6 +380,7 @@ public object EntryImagesOperations {
 	 *
 	 * Needs `entry.images.remove` or `content:write` in the manifest's `[permissions]`.
 	 * @param id The entry.
+	 * @since 1.0.0
 	 */
 	public fun remove(
 		project: String,
@@ -379,6 +398,7 @@ public object ExportOperations {
 	 * The formats project.export can produce.
 	 *
 	 * Needs `export.formats` or `content:read` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun formats(): ExportFormats = operation("export.formats", buildJsonObject {
 	})
@@ -389,6 +409,7 @@ public object IdeaOperations {
 	 * Archive a story idea.
 	 *
 	 * Needs `idea.archive` or `content:write` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun archive(id: String): Idea = operation("idea.archive", buildJsonObject {
 		put("id", operationValue(id))
@@ -398,6 +419,7 @@ public object IdeaOperations {
 	 * Add a story idea.
 	 *
 	 * Needs `idea.create` or `content:write` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun create(
 		content: String,
@@ -413,6 +435,7 @@ public object IdeaOperations {
 	 * Delete a story idea for good.
 	 *
 	 * Needs `idea.delete` (by name) in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun delete(id: String): Idea = operation("idea.delete", buildJsonObject {
 		put("id", operationValue(id))
@@ -423,6 +446,7 @@ public object IdeaOperations {
 	 *
 	 * Needs `idea.list` or `content:read` in the manifest's `[permissions]`.
 	 * @param archived True for only archived ideas, false for only active ones; omitted for both.
+	 * @since 1.0.0
 	 */
 	public fun list(archived: Boolean? = null): Ideas = operation("idea.list", buildJsonObject {
 		if (archived != null) put("archived", operationValue(archived))
@@ -432,6 +456,7 @@ public object IdeaOperations {
 	 * Return an archived story idea to the active ones.
 	 *
 	 * Needs `idea.unarchive` or `content:write` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun unarchive(id: String): Idea = operation("idea.unarchive", buildJsonObject {
 		put("id", operationValue(id))
@@ -442,6 +467,7 @@ public object IdeaOperations {
 	 *
 	 * Needs `idea.update` or `content:write` in the manifest's `[permissions]`.
 	 * @param title Left out, unchanged; empty, cleared.
+	 * @since 1.0.0
 	 */
 	public fun update(
 		id: String,
@@ -472,6 +498,7 @@ public object ImageOperations {
 	 *
 	 * Needs `image.add` or `content:write` in the manifest's `[permissions]`.
 	 * @param extension One of [ImageFormat.ALLOWED_EXTENSIONS].
+	 * @since 1.0.0
 	 */
 	public fun add(
 		project: String,
@@ -489,6 +516,7 @@ public object ImageOperations {
 	 * One image's bytes. A plugin gets them raw after the reply.
 	 *
 	 * Needs `image.bytes` or `content:read` in the manifest's `[permissions]`.
+	 * @since 1.1.0
 	 */
 	public fun bytes(project: String, id: Int): ByteArray = callBytes("image.bytes", buildJsonObject {
 		put("project", operationValue(project))
@@ -499,6 +527,7 @@ public object ImageOperations {
 	 * Delete an image for good, first taking it out of every entry and text that uses it, and the project cover.
 	 *
 	 * Needs `image.delete` (by name) in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun delete(project: String, id: Int): ImageDeleted = operation("image.delete", buildJsonObject {
 		put("project", operationValue(project))
@@ -509,6 +538,7 @@ public object ImageOperations {
 	 * One image's name, extension, and bytes.
 	 *
 	 * Needs `image.get` or `content:read` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun `get`(project: String, id: Int): ImageContent = operation("image.get", buildJsonObject {
 		put("project", operationValue(project))
@@ -520,6 +550,7 @@ public object ImageOperations {
 	 *
 	 * Needs `image.list` or `content:read` in the manifest's `[permissions]`.
 	 * @param project The project's name, or its server project id.
+	 * @since 1.0.0
 	 */
 	public fun list(project: String): Images = operation("image.list", buildJsonObject {
 		put("project", operationValue(project))
@@ -529,6 +560,7 @@ public object ImageOperations {
 	 * Rename an image.
 	 *
 	 * Needs `image.rename` or `content:write` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun rename(
 		project: String,
@@ -545,6 +577,7 @@ public object ImageOperations {
 	 *
 	 * Needs `image.replace` or `content:write` in the manifest's `[permissions]`.
 	 * @param extension One of [ImageFormat.ALLOWED_EXTENSIONS]; it may differ from the image's current one.
+	 * @since 1.0.0
 	 */
 	public fun replace(
 		project: String,
@@ -565,6 +598,7 @@ public object ImageAddOperations {
 	 *
 	 * Needs `image.add.bytes` or `content:write` in the manifest's `[permissions]`.
 	 * @param extension One of [ImageFormat.ALLOWED_EXTENSIONS].
+	 * @since 1.1.0
 	 */
 	public fun bytes(
 		project: String,
@@ -584,6 +618,7 @@ public object ImageReplaceOperations {
 	 *
 	 * Needs `image.replace.bytes` or `content:write` in the manifest's `[permissions]`.
 	 * @param extension One of [ImageFormat.ALLOWED_EXTENSIONS]; it may differ from the image's current one.
+	 * @since 1.1.0
 	 */
 	public fun bytes(
 		project: String,
@@ -602,6 +637,7 @@ public object NoteOperations {
 	 * Add a note to a project.
 	 *
 	 * Needs `note.create` or `content:write` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun create(
 		project: String,
@@ -617,6 +653,7 @@ public object NoteOperations {
 	 * Delete a note for good.
 	 *
 	 * Needs `note.delete` (by name) in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun delete(project: String, id: Int): Note = operation("note.delete", buildJsonObject {
 		put("project", operationValue(project))
@@ -627,6 +664,7 @@ public object NoteOperations {
 	 * A project's notes, optionally only those with a tag.
 	 *
 	 * Needs `note.list` or `content:read` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun list(project: String, tag: String? = null): Notes = operation("note.list", buildJsonObject {
 		put("project", operationValue(project))
@@ -637,6 +675,7 @@ public object NoteOperations {
 	 * One note.
 	 *
 	 * Needs `note.read` or `content:read` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun read(project: String, id: Int): Note = operation("note.read", buildJsonObject {
 		put("project", operationValue(project))
@@ -648,6 +687,7 @@ public object NoteOperations {
 	 *
 	 * Needs `note.update` or `content:write` in the manifest's `[permissions]`.
 	 * @param tags Left out, the tags stay as they are.
+	 * @since 1.0.0
 	 */
 	public fun update(
 		project: String,
@@ -667,6 +707,7 @@ public object OpsOperations {
 	 * Every operation you may call, with JSON schemas for its input and output.
 	 *
 	 * Needs `ops.list` or `content:read` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun list(): OperationList = operation("ops.list", buildJsonObject {
 	})
@@ -677,6 +718,7 @@ public object PluginOperations {
 	 * The installed runtime plugins, and what each may use.
 	 *
 	 * Needs `plugin.list` or `plugins:read` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun list(): PluginList = operation("plugin.list", buildJsonObject {
 	})
@@ -687,6 +729,7 @@ public object ProjectOperations {
 	 * Create an empty project.
 	 *
 	 * Needs `project.create` or `content:write` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun create(name: String): ProjectName = operation("project.create", buildJsonObject {
 		put("name", operationValue(name))
@@ -697,6 +740,7 @@ public object ProjectOperations {
 	 *
 	 * Needs `project.delete` (by name) in the manifest's `[permissions]`.
 	 * @param project The project's name, or its server project id.
+	 * @since 1.0.0
 	 */
 	public fun delete(project: String): ProjectName = operation("project.delete", buildJsonObject {
 		put("project", operationValue(project))
@@ -708,6 +752,7 @@ public object ProjectOperations {
 	 * Needs `project.export` or `content:read` in the manifest's `[permissions]`.
 	 * @param format An id from export.formats.
 	 * @param sceneIds Limits the export to these scenes; omitted exports the whole story.
+	 * @since 1.0.0
 	 */
 	public fun export(
 		project: String,
@@ -728,6 +773,7 @@ public object ProjectOperations {
 	 * @param name Left out, the title the file gives itself.
 	 * @param chapterPattern A regular expression for the lines that start a chapter; left out, chapter, part, prologue, and epilogue.
 	 * @param chapterGroups Put each chapter's scenes in a group.
+	 * @since 1.0.0
 	 */
 	public fun `import`(
 		format: ImportFileFormat,
@@ -752,6 +798,7 @@ public object ProjectOperations {
 	 *
 	 * Needs `project.info` or `content:read` in the manifest's `[permissions]`.
 	 * @param project The project's name, or its server project id.
+	 * @since 1.0.0
 	 */
 	public fun info(project: String): ProjectInfo = operation("project.info", buildJsonObject {
 		put("project", operationValue(project))
@@ -761,6 +808,7 @@ public object ProjectOperations {
 	 * List every project with its word count and when it was last edited.
 	 *
 	 * Needs `project.list` or `content:read` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun list(): ProjectList = operation("project.list", buildJsonObject {
 	})
@@ -769,6 +817,7 @@ public object ProjectOperations {
 	 * Rename a project. It must not be open in Hammer.
 	 *
 	 * Needs `project.rename` or `content:write` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun rename(project: String, name: String): ProjectName = operation("project.rename", buildJsonObject {
 		put("project", operationValue(project))
@@ -796,6 +845,7 @@ public object SceneOperations {
 	 * Add markdown to the end of a scene's text, as a new paragraph.
 	 *
 	 * Needs `scene.append` or `content:prose` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun append(
 		project: String,
@@ -811,6 +861,7 @@ public object SceneOperations {
 	 * Archive a scene: take it out of the story, keeping its text, drafts, and notes.
 	 *
 	 * Needs `scene.archive` or `content:write` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun archive(project: String, id: Int): SceneItemRef = operation("scene.archive", buildJsonObject {
 		put("project", operationValue(project))
@@ -822,6 +873,7 @@ public object SceneOperations {
 	 *
 	 * Needs `scene.archived` or `content:read` in the manifest's `[permissions]`.
 	 * @param project The project's name, or its server project id.
+	 * @since 1.0.0
 	 */
 	public fun archived(project: String): ArchivedScenes = operation("scene.archived", buildJsonObject {
 		put("project", operationValue(project))
@@ -833,6 +885,7 @@ public object SceneOperations {
 	 * Needs `scene.create` or `content:write` in the manifest's `[permissions]`.
 	 * @param parentId The group to create it in; left out, the top level.
 	 * @param index Its position among its siblings; left out, the end.
+	 * @since 1.0.0
 	 */
 	public fun create(
 		project: String,
@@ -852,6 +905,7 @@ public object SceneOperations {
 	 * Delete a scene, archived or not, or an empty group, for good.
 	 *
 	 * Needs `scene.delete` (by name) in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun delete(project: String, id: Int): SceneItemRef = operation("scene.delete", buildJsonObject {
 		put("project", operationValue(project))
@@ -863,6 +917,7 @@ public object SceneOperations {
 	 *
 	 * Needs `scene.move` or `content:write` in the manifest's `[permissions]`.
 	 * @param parentId The group to move into; left out, the top level.
+	 * @since 1.0.0
 	 */
 	public fun move(
 		project: String,
@@ -880,6 +935,7 @@ public object SceneOperations {
 	 * A scene's markdown, including unsaved edits, with its outline, notes, and tags.
 	 *
 	 * Needs `scene.read` or `content:read` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun read(project: String, id: Int): SceneText = operation("scene.read", buildJsonObject {
 		put("project", operationValue(project))
@@ -890,6 +946,7 @@ public object SceneOperations {
 	 * Rename a scene or group.
 	 *
 	 * Needs `scene.rename` or `content:write` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun rename(
 		project: String,
@@ -906,6 +963,7 @@ public object SceneOperations {
 	 *
 	 * Needs `scene.tree` or `content:read` in the manifest's `[permissions]`.
 	 * @param project The project's name, or its server project id.
+	 * @since 1.0.0
 	 */
 	public fun tree(project: String): SceneTree = operation("scene.tree", buildJsonObject {
 		put("project", operationValue(project))
@@ -915,6 +973,7 @@ public object SceneOperations {
 	 * Return an archived scene to the story, at the end of the top level.
 	 *
 	 * Needs `scene.unarchive` or `content:write` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun unarchive(project: String, id: Int): SceneItemRef = operation("scene.unarchive", buildJsonObject {
 		put("project", operationValue(project))
@@ -926,6 +985,7 @@ public object SceneOperations {
 	 *
 	 * Needs `scene.write` or `content:prose` in the manifest's `[permissions]`.
 	 * @param draftName The new draft's name, in draft mode only.
+	 * @since 1.0.0
 	 */
 	public fun write(
 		project: String,
@@ -947,6 +1007,7 @@ public object SceneMetaOperations {
 	 * A scene's outline, notes, tags, and references: the entries confirmed as in it, and those dismissed.
 	 *
 	 * Needs `scene.meta.read` or `content:read` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun read(project: String, id: Int): SceneMeta = operation("scene.meta.read", buildJsonObject {
 		put("project", operationValue(project))
@@ -957,6 +1018,7 @@ public object SceneMetaOperations {
 	 * Change a scene's outline, notes, or tags. Fields left out keep their value.
 	 *
 	 * Needs `scene.meta.write` or `content:write` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun write(
 		project: String,
@@ -980,6 +1042,7 @@ public object SceneReadOperations {
 	 * Needs `scene.read.many` or `content:read` in the manifest's `[permissions]`.
 	 * @param group A group whose scenes, at any depth, to read.
 	 * @param after The previous page's next.
+	 * @since 1.0.0
 	 */
 	public fun many(
 		project: String,
@@ -1001,6 +1064,7 @@ public object SceneReferencesOperations {
 	 * Change which entries a scene references. confirm marks entries as in the scene, and un-dismisses them; dismiss marks entries as only mentioned, so name matching stops adding them; clear forgets entries either way, so a later match can add them again.
 	 *
 	 * Needs `scene.references.set` or `content:write` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun `set`(
 		project: String,
@@ -1024,6 +1088,7 @@ public object StatsOperations {
 	 * Needs `stats.activity` or `content:read` in the manifest's `[permissions]`.
 	 * @param from First day included, in the device's time zone; omitted for no lower bound. An ISO 8601 date, such as `2026-03-01`.
 	 * @param to Last day included; omitted for no upper bound. An ISO 8601 date, such as `2026-03-01`.
+	 * @since 1.0.0
 	 */
 	public fun activity(
 		project: String,
@@ -1040,6 +1105,7 @@ public object StatsOperations {
 	 *
 	 * Needs `stats.project` or `content:read` in the manifest's `[permissions]`.
 	 * @param recalculate Recalculate even when the cached statistics are current.
+	 * @since 1.0.0
 	 */
 	public fun project(project: String, recalculate: Boolean? = null): ProjectStats = operation("stats.project", buildJsonObject {
 		put("project", operationValue(project))
@@ -1052,6 +1118,7 @@ public object StatsOperations {
 	 * Needs `stats.sessions` or `content:read` in the manifest's `[permissions]`.
 	 * @param from First day included, in the device's time zone; omitted for no lower bound. An ISO 8601 date, such as `2026-03-01`.
 	 * @param to Last day included; omitted for no upper bound. An ISO 8601 date, such as `2026-03-01`.
+	 * @since 1.0.0
 	 */
 	public fun sessions(
 		project: String,
@@ -1069,6 +1136,7 @@ public object SyncOperations {
 	 * Each project's link to the sync server, its last sync, and how many of its changes are waiting to sync.
 	 *
 	 * Needs `sync.status` or `account:read` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun status(): SyncStatus = operation("sync.status", buildJsonObject {
 	})
@@ -1079,6 +1147,7 @@ public object TagOperations {
 	 * Every scene, note, entry, and timeline event carrying a tag.
 	 *
 	 * Needs `tag.find` or `content:read` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun find(project: String, tag: String): TaggedEntities = operation("tag.find", buildJsonObject {
 		put("project", operationValue(project))
@@ -1089,6 +1158,7 @@ public object TagOperations {
 	 * The tags used in a project, most used first, optionally counting one kind of entity.
 	 *
 	 * Needs `tag.list` or `content:read` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun list(
 		project: String,
@@ -1126,6 +1196,7 @@ public object TimelineOperations {
 	 * @param end When it ends, in the same form as start; needs a start.
 	 * @param references Scene and entry ids it refers to.
 	 * @param timeline The timeline's id, from timeline.settings.read; left out, or "main", the main timeline.
+	 * @since 1.0.0
 	 */
 	public fun create(
 		project: String,
@@ -1161,6 +1232,7 @@ public object TimelineOperations {
 	 * Delete a timeline event for good. Deleting a placement leaves its entry or scene alone.
 	 *
 	 * Needs `timeline.delete` (by name) in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun delete(project: String, id: Int): TimelineEntry = operation("timeline.delete", buildJsonObject {
 		put("project", operationValue(project))
@@ -1173,6 +1245,7 @@ public object TimelineOperations {
 	 * Needs `timeline.list` or `content:read` in the manifest's `[permissions]`.
 	 * @param timeline The timeline's id; left out, or "main", the main timeline.
 	 * @param orphaned Instead, the events whose timeline was deleted.
+	 * @since 1.0.0
 	 */
 	public fun list(
 		project: String,
@@ -1188,6 +1261,7 @@ public object TimelineOperations {
 	 * Move a timeline event to a position on its own timeline; index is its position after the move. A dated timeline is ordered by its dates, so nothing can be moved on it. timeline.set moves an event to another timeline.
 	 *
 	 * Needs `timeline.move` or `content:write` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun move(
 		project: String,
@@ -1210,6 +1284,7 @@ public object TimelineOperations {
 	 * @param lane The lane it runs in.
 	 * @param milestone A turning point, marked across every lane.
 	 * @param timeline The timeline's id, from timeline.settings.read; left out, or "main", the main timeline.
+	 * @since 1.0.0
 	 */
 	public fun place(
 		project: String,
@@ -1235,6 +1310,7 @@ public object TimelineOperations {
 	 * One timeline event.
 	 *
 	 * Needs `timeline.read` or `content:read` in the manifest's `[permissions]`.
+	 * @since 1.0.0
 	 */
 	public fun read(project: String, id: Int): TimelineEntry = operation("timeline.read", buildJsonObject {
 		put("project", operationValue(project))
@@ -1254,6 +1330,7 @@ public object TimelineOperations {
 	 * @param end When it ends, in the same form as start.
 	 * @param clear Fields to clear, from title, label, lane, start, and end.
 	 * @param timeline Moves the event to this timeline, by id, "main" for the main one.
+	 * @since 1.0.0
 	 */
 	public fun `set`(
 		project: String,
@@ -1289,6 +1366,7 @@ public object TimelineOperations {
 	 * @param start When it starts on the timeline's calendar, such as {"year": 97, "day": 210}.
 	 * @param end When it ends, in the same form as start.
 	 * @param references Scene and entry ids it refers to.
+	 * @since 1.0.0
 	 */
 	public fun update(
 		project: String,
@@ -1327,6 +1405,7 @@ public object TimelineDefOperations {
 	 * @param mode Left out, manual.
 	 * @param calendar Required for a dated timeline.
 	 * @param laneOrder Lanes in the order they are drawn.
+	 * @since 1.0.0
 	 */
 	public fun create(
 		project: String,
@@ -1347,6 +1426,7 @@ public object TimelineDefOperations {
 	 *
 	 * Needs `timeline.def.delete` (by name) in the manifest's `[permissions]`.
 	 * @param timeline The timeline's id; main cannot be deleted.
+	 * @since 1.0.0
 	 */
 	public fun delete(project: String, timeline: String): TimelineDefDeleted = operation("timeline.def.delete", buildJsonObject {
 		put("project", operationValue(project))
@@ -1360,6 +1440,7 @@ public object TimelineSettingsOperations {
 	 *
 	 * Needs `timeline.settings.read` or `content:read` in the manifest's `[permissions]`.
 	 * @param project The project's name, or its server project id.
+	 * @since 1.0.0
 	 */
 	public fun read(project: String): TimelineSettings = operation("timeline.settings.read", buildJsonObject {
 		put("project", operationValue(project))
@@ -1374,6 +1455,7 @@ public object TimelineSettingsOperations {
 	 * @param laneOrder Lanes in the order they are drawn.
 	 * @param spacing Only when switching to dated; left out, events are one of the calendar's coarsest unit apart.
 	 * @param timeline The timeline's id; left out, or "main", the main timeline.
+	 * @since 1.0.0
 	 */
 	public fun write(
 		project: String,

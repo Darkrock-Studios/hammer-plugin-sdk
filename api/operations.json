@@ -5,6 +5,7 @@
             "description": "The sync server and account this install uses, and optionally whether the server still accepts it.",
             "access": "read",
             "scope": "account",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -80,6 +81,7 @@
             "description": "Back up a project's saved files.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -114,6 +116,7 @@
             "description": "A project's backups, oldest first.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -161,6 +164,7 @@
             "description": "Replace a scene's text with one of its drafts, saving the replaced text as a draft first.",
             "access": "prose",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -214,6 +218,7 @@
             "description": "Save a scene's current text as a named draft.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -263,6 +268,7 @@
             "description": "Delete a draft for good.",
             "access": "destructive",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -308,6 +314,7 @@
             "description": "A scene's saved drafts, oldest first.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -366,6 +373,7 @@
             "description": "A draft's markdown.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -419,6 +427,7 @@
             "description": "Add an encyclopedia entry to a project.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -538,6 +547,7 @@
             "description": "Delete an encyclopedia entry for good. Its images stay in the project.",
             "access": "destructive",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -597,6 +607,7 @@
             "description": "Add an image already in the project to the end of an encyclopedia entry's images.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -660,6 +671,7 @@
             "description": "Add a new image to the project, named after an encyclopedia entry, and to the end of the entry's images. The extension is jpg, jpeg, png, webp, or svg, and must match the image.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -729,6 +741,7 @@
             "description": "The images an encyclopedia entry shows, primary first.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -787,6 +800,7 @@
             "description": "Make one of an encyclopedia entry's images its primary image, moving it first.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -850,6 +864,7 @@
             "description": "Take an image off an encyclopedia entry. The image stays in the project.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -913,6 +928,7 @@
             "description": "A project's encyclopedia entries, with their aliases, optionally only one type or those with a tag.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -1009,6 +1025,7 @@
             "description": "An encyclopedia entry, with the scenes confirmed to reference it.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -1098,6 +1115,7 @@
             "description": "Replace an encyclopedia entry's text, and its name, tags, or aliases when given.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -1228,6 +1246,7 @@
             "description": "The formats project.export can produce.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {},
@@ -1274,6 +1293,7 @@
             "description": "Archive a story idea.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -1362,6 +1382,7 @@
             "description": "Add a story idea.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -1467,6 +1488,7 @@
             "description": "Delete a story idea for good.",
             "access": "destructive",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -1555,6 +1577,7 @@
             "description": "Story ideas, which belong to the account rather than a project.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -1661,6 +1684,7 @@
             "description": "Return an archived story idea to the active ones.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -1749,6 +1773,7 @@
             "description": "Replace a story idea's text, and its title or tags when given. An empty title clears it.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -1866,6 +1891,7 @@
             "description": "Add an image to a project. The extension is jpg, jpeg, png, webp, or svg, and must match the image.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -1926,6 +1952,7 @@
             "description": "Add an image to a project, a plugin sending its bytes raw after the request. The extension is jpg, jpeg, png, webp, or svg, and must match the image.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.1.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -1987,6 +2014,7 @@
             "description": "One image's bytes. A plugin gets them raw after the reply.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.1.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -2025,6 +2053,7 @@
             "description": "Delete an image for good, first taking it out of every entry and text that uses it, and the project cover.",
             "access": "destructive",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -2108,6 +2137,7 @@
             "description": "One image's name, extension, and bytes.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -2157,6 +2187,7 @@
             "description": "A project's images, with whether anything in the project uses each one.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -2217,6 +2248,7 @@
             "description": "Rename an image.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -2271,6 +2303,7 @@
             "description": "Replace an image's bytes, keeping its id, so everything that uses it shows the new image. The extension is jpg, jpeg, png, webp, or svg, and must match the image.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -2331,6 +2364,7 @@
             "description": "Replace an image's bytes, keeping its id, a plugin sending them raw after the request, so everything that uses it shows the new image. The extension is jpg, jpeg, png, webp, or svg, and must match the image.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.1.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -2392,6 +2426,7 @@
             "description": "Add a note to a project.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -2451,6 +2486,7 @@
             "description": "Delete a note for good.",
             "access": "destructive",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -2503,6 +2539,7 @@
             "description": "A project's notes, optionally only those with a tag.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -2574,6 +2611,7 @@
             "description": "One note.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -2626,6 +2664,7 @@
             "description": "Replace a note's text, and its tags when given.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -2697,6 +2736,7 @@
             "description": "Every operation you may call, with JSON schemas for its input and output.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {},
@@ -2786,6 +2826,7 @@
             "description": "The installed runtime plugins, and what each may use.",
             "access": "read",
             "scope": "plugins",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {},
@@ -2884,6 +2925,7 @@
             "description": "Create an empty project.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -2916,6 +2958,7 @@
             "description": "Delete a project, and everything in it, for good. It must not be open in Hammer.",
             "access": "destructive",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -2949,6 +2992,7 @@
             "description": "Export a project, or some of its scenes, in one of the formats from export.formats.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -3012,6 +3056,7 @@
             "description": "Create a project from a Markdown or RTF manuscript, split into scenes by its headings or a chapter pattern.",
             "access": "prose",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -3103,6 +3148,7 @@
             "description": "A project's details: author, language, tags, word count goal, cached totals, and sync linkage.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -3257,6 +3303,7 @@
             "description": "List every project with its word count and when it was last edited.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {},
@@ -3348,6 +3395,7 @@
             "description": "Rename a project. It must not be open in Hammer.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -3384,6 +3432,7 @@
             "description": "Add markdown to the end of a scene's text, as a new paragraph.",
             "access": "prose",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -3426,6 +3475,7 @@
             "description": "Archive a scene: take it out of the story, keeping its text, drafts, and notes.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -3475,6 +3525,7 @@
             "description": "A project's archived scenes.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -3525,6 +3576,7 @@
             "description": "Create an empty scene or group, at the end of its parent unless an index is given.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -3604,6 +3656,7 @@
             "description": "Delete a scene, archived or not, or an empty group, for good.",
             "access": "destructive",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -3653,6 +3706,7 @@
             "description": "A scene's outline, notes, tags, and references: the entries confirmed as in it, and those dismissed.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -3744,6 +3798,7 @@
             "description": "Change a scene's outline, notes, or tags. Fields left out keep their value.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -3868,6 +3923,7 @@
             "description": "Move a scene or group to a position within a group, or the top level when parentId is left out. index is its position there after the move.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -3932,6 +3988,7 @@
             "description": "A scene's markdown, including unsaved edits, with its outline, notes, and tags.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -4053,6 +4110,7 @@
             "description": "Scenes in story order with their markdown, metadata, and the groups they sit in, a page of about maxWords, counting outlines and notes, at a time: every scene, a group's, or those in ids. Archived scenes are left out. Pass next as after for the following page; it is null on the last.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -4237,6 +4295,7 @@
             "description": "Change which entries a scene references. confirm marks entries as in the scene, and un-dismisses them; dismiss marks entries as only mentioned, so name matching stops adding them; clear forgets entries either way, so a later match can add them again.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -4346,6 +4405,7 @@
             "description": "Rename a scene or group.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -4399,6 +4459,7 @@
             "description": "A project's scenes and groups in story order, with word counts.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -4473,6 +4534,7 @@
             "description": "Return an archived scene to the story, at the end of the top level.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -4522,6 +4584,7 @@
             "description": "Replace a scene's text with markdown. Mode draft saves it as a new draft of the scene and leaves the scene alone. Mode live replaces the scene's text, saving the old text as a draft first.",
             "access": "prose",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -4610,6 +4673,7 @@
             "description": "Search a project's scenes, notes, encyclopedia, and timeline. #tag in the query filters by tag.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -4698,6 +4762,7 @@
             "description": "Words written per day over a date range, plus lifetime words per device.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -4794,6 +4859,7 @@
             "description": "A project's statistics, as its Home screen shows them.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -5039,6 +5105,7 @@
             "description": "Writing sessions over a date range, from every device.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -5122,6 +5189,7 @@
             "description": "Each project's link to the sync server, its last sync, and how many of its changes are waiting to sync.",
             "access": "read",
             "scope": "account",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {},
@@ -5182,6 +5250,7 @@
             "description": "Every scene, note, entry, and timeline event carrying a tag.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -5242,6 +5311,7 @@
             "description": "The tags used in a project, most used first, optionally counting one kind of entity.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -5318,6 +5388,7 @@
             "description": "Add a plain event to a project's timeline, main unless timeline names another, at the end unless an index is given. A dated timeline needs a start and takes no index. Entries and scenes are added with timeline.place.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -5612,6 +5683,7 @@
             "description": "Add a timeline to a project, manual unless mode says otherwise; a dated one needs a calendar. Its name is trimmed and no other timeline may have it, ignoring case. Returns it with its id, which the timeline option of other operations takes.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -5790,6 +5862,7 @@
             "description": "Delete a timeline and every event on it for good; entries and scenes placed there are left alone. The main timeline cannot be deleted.",
             "access": "destructive",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -5833,6 +5906,7 @@
             "description": "Delete a timeline event for good. Deleting a placement leaves its entry or scene alone.",
             "access": "destructive",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -6013,6 +6087,7 @@
             "description": "A timeline's events in display order: their manual order, or by start date on a dated timeline. The main timeline unless timeline names another; orphaned lists, by order, the events left on timelines deleted since, such as one made offline before a sync.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -6217,6 +6292,7 @@
             "description": "Move a timeline event to a position on its own timeline; index is its position after the move. A dated timeline is ordered by its dates, so nothing can be moved on it. timeline.set moves an event to another timeline.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -6401,6 +6477,7 @@
             "description": "Place an encyclopedia entry of type event, or a scene, on a project's timeline, main unless timeline names another. Each can be placed once on each timeline, and its name and words come from it. A dated timeline needs a start.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -6649,6 +6726,7 @@
             "description": "One timeline event.",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -6829,6 +6907,7 @@
             "description": "Set single fields of any timeline event, or clear them by name, leaving the rest alone. A placement takes only label, lane, milestone, start, and end. This is how a placement is edited. A timeline other than the event's own moves it there, with start and end, when given, as its dates on that timeline's calendar; a dated timeline refuses the move unless the event's start fits or one is given.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -7102,6 +7181,7 @@
             "description": "A project's timelines, main first, each with its id, name, mode, calendar, and lane order, and how many events are left on timelines deleted since (see timeline.list orphaned).",
             "access": "read",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -7224,6 +7304,7 @@
             "description": "Change one timeline's settings, main unless timeline names another; fields left out stay as they are, and name renames it. Switching to dated gives every event without a valid start one, spaced evenly in the current order; switching to manual keeps the date order as the manual order. A new calendar drops dates that do not fit it, keeping the start as the label of an event that has none.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {
@@ -7479,6 +7560,7 @@
             "description": "Replace a plain event's text, and any other field given; an empty value clears it. The text is always required, so every call replaces it. Edit a placement with timeline.set.",
             "access": "write",
             "scope": "content",
+            "x-since": "1.0.0",
             "input": {
                 "type": "object",
                 "properties": {

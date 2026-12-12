@@ -145,6 +145,7 @@ class KotlinGenerator(private val api: Api) {
 			)
 			p.kdoc()?.let { fn.addKdoc("@param %L %L\n", p.name, it) }
 		}
+		fn.addKdoc("@since %L\n", op.since)
 		val input = CodeBlock.builder().add("%M {\n", BUILD_JSON_OBJECT).indent()
 		// Bytes the operation takes go raw after the request, not in its input.
 		params.filterNot { op.bytes == BytesSide.Input && it.name == CONTENT }.forEach { p ->

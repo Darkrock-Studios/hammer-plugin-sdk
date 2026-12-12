@@ -1024,7 +1024,7 @@ pub struct SearchOptions {
 
 /// Search a project's scenes, notes, encyclopedia, and timeline. #tag in the query filters by tag.
 ///
-/// Needs `search` or `content:read` in the manifest's `[permissions]`.
+/// Needs `search` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
 pub fn search(project: &str, query: &str, options: SearchOptions) -> crate::Result<SearchResults> {
     #[derive(Serialize)]
     struct Input<'a> {
@@ -1050,7 +1050,7 @@ pub mod account {
 
     /// The sync server and account this install uses, and optionally whether the server still accepts it.
     ///
-    /// Needs `account.status` or `account:read` in the manifest's `[permissions]`.
+    /// Needs `account.status` or `account:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn status(options: AccountStatusOptions) -> crate::Result<AccountStatus> {
         #[derive(Serialize)]
         struct Input {
@@ -1068,7 +1068,7 @@ pub mod backup {
 
     /// Back up a project's saved files.
     ///
-    /// Needs `backup.create` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `backup.create` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn create(project: &str) -> crate::Result<Backup> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1079,7 +1079,7 @@ pub mod backup {
 
     /// A project's backups, oldest first.
     ///
-    /// Needs `backup.list` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `backup.list` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn list(project: &str) -> crate::Result<Backups> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1096,7 +1096,7 @@ pub mod draft {
 
     /// Replace a scene's text with one of its drafts, saving the replaced text as a draft first.
     ///
-    /// Needs `draft.apply` or `content:prose` in the manifest's `[permissions]`.
+    /// Needs `draft.apply` or `content:prose` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn apply(project: &str, id: i32) -> crate::Result<DraftApplied> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1108,7 +1108,7 @@ pub mod draft {
 
     /// Save a scene's current text as a named draft.
     ///
-    /// Needs `draft.create` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `draft.create` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn create(project: &str, scene_id: i32, name: &str) -> crate::Result<DraftInfo> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1122,7 +1122,7 @@ pub mod draft {
 
     /// Delete a draft for good.
     ///
-    /// Needs `draft.delete` (by name) in the manifest's `[permissions]`.
+    /// Needs `draft.delete` (by name) in the manifest's `[permissions]`. Since 1.0.0.
     pub fn delete(project: &str, id: i32) -> crate::Result<DraftInfo> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1134,7 +1134,7 @@ pub mod draft {
 
     /// A scene's saved drafts, oldest first.
     ///
-    /// Needs `draft.list` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `draft.list` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn list(project: &str, scene_id: i32) -> crate::Result<Drafts> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1147,7 +1147,7 @@ pub mod draft {
 
     /// A draft's markdown.
     ///
-    /// Needs `draft.read` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `draft.read` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn read(project: &str, id: i32) -> crate::Result<DraftText> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1175,7 +1175,7 @@ pub mod entry {
 
     /// Add an encyclopedia entry to a project.
     ///
-    /// Needs `entry.create` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `entry.create` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn create(project: &str, name: &str, r#type: EntryKind, text: &str, options: EntryCreateOptions) -> crate::Result<Entry> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1191,7 +1191,7 @@ pub mod entry {
 
     /// Delete an encyclopedia entry for good. Its images stay in the project.
     ///
-    /// Needs `entry.delete` (by name) in the manifest's `[permissions]`.
+    /// Needs `entry.delete` (by name) in the manifest's `[permissions]`. Since 1.0.0.
     pub fn delete(project: &str, id: i32) -> crate::Result<EntrySummary> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1212,7 +1212,7 @@ pub mod entry {
 
     /// A project's encyclopedia entries, with their aliases, optionally only one type or those with a tag.
     ///
-    /// Needs `entry.list` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `entry.list` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn list(project: &str, options: EntryListOptions) -> crate::Result<Entries> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1225,7 +1225,7 @@ pub mod entry {
 
     /// An encyclopedia entry, with the scenes confirmed to reference it.
     ///
-    /// Needs `entry.read` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `entry.read` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn read(project: &str, id: i32) -> crate::Result<Entry> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1248,7 +1248,7 @@ pub mod entry {
 
     /// Replace an encyclopedia entry's text, and its name, tags, or aliases when given.
     ///
-    /// Needs `entry.update` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `entry.update` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn update(project: &str, id: i32, text: &str, options: EntryUpdateOptions) -> crate::Result<Entry> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1267,7 +1267,7 @@ pub mod entry {
 
         /// Add an image already in the project to the end of an encyclopedia entry's images.
         ///
-        /// Needs `entry.images.add` or `content:write` in the manifest's `[permissions]`.
+        /// Needs `entry.images.add` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
         pub fn add(project: &str, id: i32, image_id: i32) -> crate::Result<EntryImages> {
             #[derive(Serialize)]
             struct Input<'a> {
@@ -1281,7 +1281,7 @@ pub mod entry {
 
         /// Add a new image to the project, named after an encyclopedia entry, and to the end of the entry's images. The extension is jpg, jpeg, png, webp, or svg, and must match the image.
         ///
-        /// Needs `entry.images.import` or `content:write` in the manifest's `[permissions]`.
+        /// Needs `entry.images.import` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
         pub fn import(project: &str, id: i32, extension: &str, content: &[u8]) -> crate::Result<EntryImages> {
             #[derive(Serialize)]
             struct Input<'a> {
@@ -1296,7 +1296,7 @@ pub mod entry {
 
         /// The images an encyclopedia entry shows, primary first.
         ///
-        /// Needs `entry.images.list` or `content:read` in the manifest's `[permissions]`.
+        /// Needs `entry.images.list` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
         pub fn list(project: &str, id: i32) -> crate::Result<EntryImages> {
             #[derive(Serialize)]
             struct Input<'a> {
@@ -1308,7 +1308,7 @@ pub mod entry {
 
         /// Make one of an encyclopedia entry's images its primary image, moving it first.
         ///
-        /// Needs `entry.images.primary` or `content:write` in the manifest's `[permissions]`.
+        /// Needs `entry.images.primary` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
         pub fn primary(project: &str, id: i32, image_id: i32) -> crate::Result<EntryImages> {
             #[derive(Serialize)]
             struct Input<'a> {
@@ -1322,7 +1322,7 @@ pub mod entry {
 
         /// Take an image off an encyclopedia entry. The image stays in the project.
         ///
-        /// Needs `entry.images.remove` or `content:write` in the manifest's `[permissions]`.
+        /// Needs `entry.images.remove` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
         pub fn remove(project: &str, id: i32, image_id: i32) -> crate::Result<EntryImages> {
             #[derive(Serialize)]
             struct Input<'a> {
@@ -1344,7 +1344,7 @@ pub mod export {
 
     /// The formats project.export can produce.
     ///
-    /// Needs `export.formats` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `export.formats` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn formats() -> crate::Result<ExportFormats> {
         #[derive(Serialize)]
         struct Input {
@@ -1360,7 +1360,7 @@ pub mod idea {
 
     /// Archive a story idea.
     ///
-    /// Needs `idea.archive` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `idea.archive` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn archive(id: &str) -> crate::Result<Idea> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1380,7 +1380,7 @@ pub mod idea {
 
     /// Add a story idea.
     ///
-    /// Needs `idea.create` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `idea.create` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn create(content: &str, options: IdeaCreateOptions) -> crate::Result<Idea> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1393,7 +1393,7 @@ pub mod idea {
 
     /// Delete a story idea for good.
     ///
-    /// Needs `idea.delete` (by name) in the manifest's `[permissions]`.
+    /// Needs `idea.delete` (by name) in the manifest's `[permissions]`. Since 1.0.0.
     pub fn delete(id: &str) -> crate::Result<Idea> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1412,7 +1412,7 @@ pub mod idea {
 
     /// Story ideas, which belong to the account rather than a project.
     ///
-    /// Needs `idea.list` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `idea.list` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn list(options: IdeaListOptions) -> crate::Result<Ideas> {
         #[derive(Serialize)]
         struct Input {
@@ -1424,7 +1424,7 @@ pub mod idea {
 
     /// Return an archived story idea to the active ones.
     ///
-    /// Needs `idea.unarchive` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `idea.unarchive` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn unarchive(id: &str) -> crate::Result<Idea> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1445,7 +1445,7 @@ pub mod idea {
 
     /// Replace a story idea's text, and its title or tags when given. An empty title clears it.
     ///
-    /// Needs `idea.update` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `idea.update` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn update(id: &str, content: &str, options: IdeaUpdateOptions) -> crate::Result<Idea> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1465,7 +1465,7 @@ pub mod image {
 
     /// Add an image to a project. The extension is jpg, jpeg, png, webp, or svg, and must match the image.
     ///
-    /// Needs `image.add` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `image.add` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn add(project: &str, name: &str, extension: &str, content: &[u8]) -> crate::Result<ImageSummary> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1480,7 +1480,7 @@ pub mod image {
 
     /// One image's bytes. A plugin gets them raw after the reply.
     ///
-    /// Needs `image.bytes` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `image.bytes` or `content:read` in the manifest's `[permissions]`. Since 1.1.0.
     pub fn bytes(project: &str, id: i32) -> crate::Result<Vec<u8>> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1492,7 +1492,7 @@ pub mod image {
 
     /// Delete an image for good, first taking it out of every entry and text that uses it, and the project cover.
     ///
-    /// Needs `image.delete` (by name) in the manifest's `[permissions]`.
+    /// Needs `image.delete` (by name) in the manifest's `[permissions]`. Since 1.0.0.
     pub fn delete(project: &str, id: i32) -> crate::Result<ImageDeleted> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1504,7 +1504,7 @@ pub mod image {
 
     /// One image's name, extension, and bytes.
     ///
-    /// Needs `image.get` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `image.get` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn get(project: &str, id: i32) -> crate::Result<ImageContent> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1516,7 +1516,7 @@ pub mod image {
 
     /// A project's images, with whether anything in the project uses each one.
     ///
-    /// Needs `image.list` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `image.list` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn list(project: &str) -> crate::Result<Images> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1527,7 +1527,7 @@ pub mod image {
 
     /// Rename an image.
     ///
-    /// Needs `image.rename` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `image.rename` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn rename(project: &str, id: i32, name: &str) -> crate::Result<ImageSummary> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1540,7 +1540,7 @@ pub mod image {
 
     /// Replace an image's bytes, keeping its id, so everything that uses it shows the new image. The extension is jpg, jpeg, png, webp, or svg, and must match the image.
     ///
-    /// Needs `image.replace` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `image.replace` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn replace(project: &str, id: i32, extension: &str, content: &[u8]) -> crate::Result<ImageSummary> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1559,7 +1559,7 @@ pub mod image {
 
         /// Add an image to a project, a plugin sending its bytes raw after the request. The extension is jpg, jpeg, png, webp, or svg, and must match the image.
         ///
-        /// Needs `image.add.bytes` or `content:write` in the manifest's `[permissions]`.
+        /// Needs `image.add.bytes` or `content:write` in the manifest's `[permissions]`. Since 1.1.0.
         pub fn bytes(project: &str, name: &str, extension: &str, content: &[u8]) -> crate::Result<ImageSummary> {
             #[derive(Serialize)]
             struct Input<'a> {
@@ -1578,7 +1578,7 @@ pub mod image {
 
         /// Replace an image's bytes, keeping its id, a plugin sending them raw after the request, so everything that uses it shows the new image. The extension is jpg, jpeg, png, webp, or svg, and must match the image.
         ///
-        /// Needs `image.replace.bytes` or `content:write` in the manifest's `[permissions]`.
+        /// Needs `image.replace.bytes` or `content:write` in the manifest's `[permissions]`. Since 1.1.0.
         pub fn bytes(project: &str, id: i32, extension: &str, content: &[u8]) -> crate::Result<ImageSummary> {
             #[derive(Serialize)]
             struct Input<'a> {
@@ -1606,7 +1606,7 @@ pub mod note {
 
     /// Add a note to a project.
     ///
-    /// Needs `note.create` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `note.create` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn create(project: &str, content: &str, options: NoteCreateOptions) -> crate::Result<Note> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1620,7 +1620,7 @@ pub mod note {
 
     /// Delete a note for good.
     ///
-    /// Needs `note.delete` (by name) in the manifest's `[permissions]`.
+    /// Needs `note.delete` (by name) in the manifest's `[permissions]`. Since 1.0.0.
     pub fn delete(project: &str, id: i32) -> crate::Result<Note> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1639,7 +1639,7 @@ pub mod note {
 
     /// A project's notes, optionally only those with a tag.
     ///
-    /// Needs `note.list` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `note.list` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn list(project: &str, options: NoteListOptions) -> crate::Result<Notes> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1652,7 +1652,7 @@ pub mod note {
 
     /// One note.
     ///
-    /// Needs `note.read` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `note.read` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn read(project: &str, id: i32) -> crate::Result<Note> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1672,7 +1672,7 @@ pub mod note {
 
     /// Replace a note's text, and its tags when given.
     ///
-    /// Needs `note.update` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `note.update` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn update(project: &str, id: i32, content: &str, options: NoteUpdateOptions) -> crate::Result<Note> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1693,7 +1693,7 @@ pub mod ops {
 
     /// Every operation you may call, with JSON schemas for its input and output.
     ///
-    /// Needs `ops.list` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `ops.list` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn list() -> crate::Result<OperationList> {
         #[derive(Serialize)]
         struct Input {
@@ -1709,7 +1709,7 @@ pub mod plugin {
 
     /// The installed runtime plugins, and what each may use.
     ///
-    /// Needs `plugin.list` or `plugins:read` in the manifest's `[permissions]`.
+    /// Needs `plugin.list` or `plugins:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn list() -> crate::Result<PluginList> {
         #[derive(Serialize)]
         struct Input {
@@ -1725,7 +1725,7 @@ pub mod project {
 
     /// Create an empty project.
     ///
-    /// Needs `project.create` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `project.create` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn create(name: &str) -> crate::Result<ProjectName> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1736,7 +1736,7 @@ pub mod project {
 
     /// Delete a project, and everything in it, for good. It must not be open in Hammer.
     ///
-    /// Needs `project.delete` (by name) in the manifest's `[permissions]`.
+    /// Needs `project.delete` (by name) in the manifest's `[permissions]`. Since 1.0.0.
     pub fn delete(project: &str) -> crate::Result<ProjectName> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1759,7 +1759,7 @@ pub mod project {
 
     /// Export a project, or some of its scenes, in one of the formats from export.formats.
     ///
-    /// Needs `project.export` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `project.export` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn export(project: &str, format: &str, options: ProjectExportOptions) -> crate::Result<ExportedFile> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1795,7 +1795,7 @@ pub mod project {
 
     /// Create a project from a Markdown or RTF manuscript, split into scenes by its headings or a chapter pattern.
     ///
-    /// Needs `project.import` or `content:prose` in the manifest's `[permissions]`.
+    /// Needs `project.import` or `content:prose` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn import(format: ImportFileFormat, content: &[u8], options: ProjectImportOptions) -> crate::Result<ProjectImported> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1810,7 +1810,7 @@ pub mod project {
 
     /// A project's details: author, language, tags, word count goal, cached totals, and sync linkage.
     ///
-    /// Needs `project.info` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `project.info` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn info(project: &str) -> crate::Result<ProjectInfo> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1821,7 +1821,7 @@ pub mod project {
 
     /// List every project with its word count and when it was last edited.
     ///
-    /// Needs `project.list` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `project.list` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn list() -> crate::Result<ProjectList> {
         #[derive(Serialize)]
         struct Input {
@@ -1831,7 +1831,7 @@ pub mod project {
 
     /// Rename a project. It must not be open in Hammer.
     ///
-    /// Needs `project.rename` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `project.rename` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn rename(project: &str, name: &str) -> crate::Result<ProjectName> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1849,7 +1849,7 @@ pub mod scene {
 
     /// Add markdown to the end of a scene's text, as a new paragraph.
     ///
-    /// Needs `scene.append` or `content:prose` in the manifest's `[permissions]`.
+    /// Needs `scene.append` or `content:prose` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn append(project: &str, id: i32, markdown: &str) -> crate::Result<SceneWordCount> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1862,7 +1862,7 @@ pub mod scene {
 
     /// Archive a scene: take it out of the story, keeping its text, drafts, and notes.
     ///
-    /// Needs `scene.archive` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `scene.archive` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn archive(project: &str, id: i32) -> crate::Result<SceneItemRef> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1874,7 +1874,7 @@ pub mod scene {
 
     /// A project's archived scenes.
     ///
-    /// Needs `scene.archived` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `scene.archived` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn archived(project: &str) -> crate::Result<ArchivedScenes> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1899,7 +1899,7 @@ pub mod scene {
 
     /// Create an empty scene or group, at the end of its parent unless an index is given.
     ///
-    /// Needs `scene.create` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `scene.create` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn create(project: &str, name: &str, options: SceneCreateOptions) -> crate::Result<SceneItemRef> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1913,7 +1913,7 @@ pub mod scene {
 
     /// Delete a scene, archived or not, or an empty group, for good.
     ///
-    /// Needs `scene.delete` (by name) in the manifest's `[permissions]`.
+    /// Needs `scene.delete` (by name) in the manifest's `[permissions]`. Since 1.0.0.
     pub fn delete(project: &str, id: i32) -> crate::Result<SceneItemRef> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1934,7 +1934,7 @@ pub mod scene {
 
     /// Move a scene or group to a position within a group, or the top level when parentId is left out. index is its position there after the move.
     ///
-    /// Needs `scene.move` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `scene.move` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn r#move(project: &str, id: i32, index: i32, options: SceneMoveOptions) -> crate::Result<SceneItemRef> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1949,7 +1949,7 @@ pub mod scene {
 
     /// A scene's markdown, including unsaved edits, with its outline, notes, and tags.
     ///
-    /// Needs `scene.read` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `scene.read` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn read(project: &str, id: i32) -> crate::Result<SceneText> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1961,7 +1961,7 @@ pub mod scene {
 
     /// Rename a scene or group.
     ///
-    /// Needs `scene.rename` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `scene.rename` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn rename(project: &str, id: i32, name: &str) -> crate::Result<SceneItemRef> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1974,7 +1974,7 @@ pub mod scene {
 
     /// A project's scenes and groups in story order, with word counts.
     ///
-    /// Needs `scene.tree` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `scene.tree` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn tree(project: &str) -> crate::Result<SceneTree> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -1985,7 +1985,7 @@ pub mod scene {
 
     /// Return an archived scene to the story, at the end of the top level.
     ///
-    /// Needs `scene.unarchive` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `scene.unarchive` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn unarchive(project: &str, id: i32) -> crate::Result<SceneItemRef> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -2006,7 +2006,7 @@ pub mod scene {
 
     /// Replace a scene's text with markdown. Mode draft saves it as a new draft of the scene and leaves the scene alone. Mode live replaces the scene's text, saving the old text as a draft first.
     ///
-    /// Needs `scene.write` or `content:prose` in the manifest's `[permissions]`.
+    /// Needs `scene.write` or `content:prose` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn write(project: &str, id: i32, mode: WriteMode, markdown: &str, options: SceneWriteOptions) -> crate::Result<SceneWriteResult> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -2026,7 +2026,7 @@ pub mod scene {
 
         /// A scene's outline, notes, tags, and references: the entries confirmed as in it, and those dismissed.
         ///
-        /// Needs `scene.meta.read` or `content:read` in the manifest's `[permissions]`.
+        /// Needs `scene.meta.read` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
         pub fn read(project: &str, id: i32) -> crate::Result<SceneMeta> {
             #[derive(Serialize)]
             struct Input<'a> {
@@ -2049,7 +2049,7 @@ pub mod scene {
 
         /// Change a scene's outline, notes, or tags. Fields left out keep their value.
         ///
-        /// Needs `scene.meta.write` or `content:write` in the manifest's `[permissions]`.
+        /// Needs `scene.meta.write` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
         pub fn write(project: &str, id: i32, options: SceneMetaWriteOptions) -> crate::Result<SceneMeta> {
             #[derive(Serialize)]
             struct Input<'a> {
@@ -2085,7 +2085,7 @@ pub mod scene {
 
         /// Scenes in story order with their markdown, metadata, and the groups they sit in, a page of about maxWords, counting outlines and notes, at a time: every scene, a group's, or those in ids. Archived scenes are left out. Pass next as after for the following page; it is null on the last.
         ///
-        /// Needs `scene.read.many` or `content:read` in the manifest's `[permissions]`.
+        /// Needs `scene.read.many` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
         pub fn many(project: &str, options: SceneReadManyOptions) -> crate::Result<ScenePage> {
             #[derive(Serialize)]
             struct Input<'a> {
@@ -2115,7 +2115,7 @@ pub mod scene {
 
         /// Change which entries a scene references. confirm marks entries as in the scene, and un-dismisses them; dismiss marks entries as only mentioned, so name matching stops adding them; clear forgets entries either way, so a later match can add them again.
         ///
-        /// Needs `scene.references.set` or `content:write` in the manifest's `[permissions]`.
+        /// Needs `scene.references.set` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
         pub fn set(project: &str, id: i32, options: SceneReferencesSetOptions) -> crate::Result<SceneMeta> {
             #[derive(Serialize)]
             struct Input<'a> {
@@ -2148,7 +2148,7 @@ pub mod stats {
 
     /// Words written per day over a date range, plus lifetime words per device.
     ///
-    /// Needs `stats.activity` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `stats.activity` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn activity(project: &str, options: StatsActivityOptions) -> crate::Result<Activity> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -2169,7 +2169,7 @@ pub mod stats {
 
     /// A project's statistics, as its Home screen shows them.
     ///
-    /// Needs `stats.project` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `stats.project` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn project(project: &str, options: StatsProjectOptions) -> crate::Result<ProjectStats> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -2193,7 +2193,7 @@ pub mod stats {
 
     /// Writing sessions over a date range, from every device.
     ///
-    /// Needs `stats.sessions` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `stats.sessions` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn sessions(project: &str, options: StatsSessionsOptions) -> crate::Result<Sessions> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -2212,7 +2212,7 @@ pub mod sync {
 
     /// Each project's link to the sync server, its last sync, and how many of its changes are waiting to sync.
     ///
-    /// Needs `sync.status` or `account:read` in the manifest's `[permissions]`.
+    /// Needs `sync.status` or `account:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn status() -> crate::Result<SyncStatus> {
         #[derive(Serialize)]
         struct Input {
@@ -2228,7 +2228,7 @@ pub mod tag {
 
     /// Every scene, note, entry, and timeline event carrying a tag.
     ///
-    /// Needs `tag.find` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `tag.find` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn find(project: &str, tag: &str) -> crate::Result<TaggedEntities> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -2249,7 +2249,7 @@ pub mod tag {
 
     /// The tags used in a project, most used first, optionally counting one kind of entity.
     ///
-    /// Needs `tag.list` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `tag.list` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn list(project: &str, options: TagListOptions) -> crate::Result<Tags> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -2305,7 +2305,7 @@ pub mod timeline {
 
     /// Add a plain event to a project's timeline, main unless timeline names another, at the end unless an index is given. A dated timeline needs a start and takes no index. Entries and scenes are added with timeline.place.
     ///
-    /// Needs `timeline.create` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `timeline.create` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn create(project: &str, content: &str, options: TimelineCreateOptions) -> crate::Result<TimelineEntry> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -2319,7 +2319,7 @@ pub mod timeline {
 
     /// Delete a timeline event for good. Deleting a placement leaves its entry or scene alone.
     ///
-    /// Needs `timeline.delete` (by name) in the manifest's `[permissions]`.
+    /// Needs `timeline.delete` (by name) in the manifest's `[permissions]`. Since 1.0.0.
     pub fn delete(project: &str, id: i32) -> crate::Result<TimelineEntry> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -2342,7 +2342,7 @@ pub mod timeline {
 
     /// A timeline's events in display order: their manual order, or by start date on a dated timeline. The main timeline unless timeline names another; orphaned lists, by order, the events left on timelines deleted since, such as one made offline before a sync.
     ///
-    /// Needs `timeline.list` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `timeline.list` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn list(project: &str, options: TimelineListOptions) -> crate::Result<Timeline> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -2355,7 +2355,7 @@ pub mod timeline {
 
     /// Move a timeline event to a position on its own timeline; index is its position after the move. A dated timeline is ordered by its dates, so nothing can be moved on it. timeline.set moves an event to another timeline.
     ///
-    /// Needs `timeline.move` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `timeline.move` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn r#move(project: &str, id: i32, index: i32) -> crate::Result<TimelineEntry> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -2388,7 +2388,7 @@ pub mod timeline {
 
     /// Place an encyclopedia entry of type event, or a scene, on a project's timeline, main unless timeline names another. Each can be placed once on each timeline, and its name and words come from it. A dated timeline needs a start.
     ///
-    /// Needs `timeline.place` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `timeline.place` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn place(project: &str, kind: TimelineKindDto, subject: i32, options: TimelinePlaceOptions) -> crate::Result<TimelineEntry> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -2403,7 +2403,7 @@ pub mod timeline {
 
     /// One timeline event.
     ///
-    /// Needs `timeline.read` or `content:read` in the manifest's `[permissions]`.
+    /// Needs `timeline.read` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn read(project: &str, id: i32) -> crate::Result<TimelineEntry> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -2444,7 +2444,7 @@ pub mod timeline {
 
     /// Set single fields of any timeline event, or clear them by name, leaving the rest alone. A placement takes only label, lane, milestone, start, and end. This is how a placement is edited. A timeline other than the event's own moves it there, with start and end, when given, as its dates on that timeline's calendar; a dated timeline refuses the move unless the event's start fits or one is given.
     ///
-    /// Needs `timeline.set` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `timeline.set` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn set(project: &str, id: i32, options: TimelineSetOptions) -> crate::Result<TimelineEntry> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -2486,7 +2486,7 @@ pub mod timeline {
 
     /// Replace a plain event's text, and any other field given; an empty value clears it. The text is always required, so every call replaces it. Edit a placement with timeline.set.
     ///
-    /// Needs `timeline.update` or `content:write` in the manifest's `[permissions]`.
+    /// Needs `timeline.update` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
     pub fn update(project: &str, id: i32, content: &str, options: TimelineUpdateOptions) -> crate::Result<TimelineEntry> {
         #[derive(Serialize)]
         struct Input<'a> {
@@ -2520,7 +2520,7 @@ pub mod timeline {
 
         /// Add a timeline to a project, manual unless mode says otherwise; a dated one needs a calendar. Its name is trimmed and no other timeline may have it, ignoring case. Returns it with its id, which the timeline option of other operations takes.
         ///
-        /// Needs `timeline.def.create` or `content:write` in the manifest's `[permissions]`.
+        /// Needs `timeline.def.create` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
         pub fn create(project: &str, name: &str, options: TimelineDefCreateOptions) -> crate::Result<TimelineDefDto> {
             #[derive(Serialize)]
             struct Input<'a> {
@@ -2534,7 +2534,7 @@ pub mod timeline {
 
         /// Delete a timeline and every event on it for good; entries and scenes placed there are left alone. The main timeline cannot be deleted.
         ///
-        /// Needs `timeline.def.delete` (by name) in the manifest's `[permissions]`.
+        /// Needs `timeline.def.delete` (by name) in the manifest's `[permissions]`. Since 1.0.0.
         pub fn delete(project: &str, timeline: &str) -> crate::Result<TimelineDefDeleted> {
             #[derive(Serialize)]
             struct Input<'a> {
@@ -2552,7 +2552,7 @@ pub mod timeline {
 
         /// A project's timelines, main first, each with its id, name, mode, calendar, and lane order, and how many events are left on timelines deleted since (see timeline.list orphaned).
         ///
-        /// Needs `timeline.settings.read` or `content:read` in the manifest's `[permissions]`.
+        /// Needs `timeline.settings.read` or `content:read` in the manifest's `[permissions]`. Since 1.0.0.
         pub fn read(project: &str) -> crate::Result<TimelineSettings> {
             #[derive(Serialize)]
             struct Input<'a> {
@@ -2586,7 +2586,7 @@ pub mod timeline {
 
         /// Change one timeline's settings, main unless timeline names another; fields left out stay as they are, and name renames it. Switching to dated gives every event without a valid start one, spaced evenly in the current order; switching to manual keeps the date order as the manual order. A new calendar drops dates that do not fit it, keeping the start as the label of an event that has none.
         ///
-        /// Needs `timeline.settings.write` or `content:write` in the manifest's `[permissions]`.
+        /// Needs `timeline.settings.write` or `content:write` in the manifest's `[permissions]`. Since 1.0.0.
         pub fn write(project: &str, options: TimelineSettingsWriteOptions) -> crate::Result<TimelineSettings> {
             #[derive(Serialize)]
             struct Input<'a> {

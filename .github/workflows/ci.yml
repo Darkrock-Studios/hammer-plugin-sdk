@@ -43,6 +43,30 @@ jobs:
           done
           exit $stale
 
+      # x-since is the release an operation first shipped in: the last release's value for an operation that
+      # release had, and this version for one it didn't.
+      - name: Check each operation's x-since
+        run: |
+          git fetch --quiet --depth=1 origin '+refs/tags/v*:refs/tags/v*'
+          version=$(sed -n 's/^kitVersion=//p' kotlin/versions.properties)
+          last=$(git tag -l 'v*' --sort=-v:refname | grep -vx "v$version" | head -n 1)
+          git show "$last:api/operations.json" > "$RUNNER_TEMP/last.json"
+          python3 - "$version" "$RUNNER_TEMP/last.json" api/operations.json <<'EOF'
+          import json, sys
+          version, last, current = sys.argv[1], *(json.load(open(p))["operations"] for p in sys.argv[2:])
+          before = {op["name"]: op.get("x-since") for op in last}
+          bad = []
+          for op in current:
+              name, since = op["name"], op.get("x-since")
+              # Snapshots before 1.1.0 carry no x-since; 1.0.0 is the floor.
+              want = (before[name] or "1.0.0") if name in before else version
+              if since != want:
+                  bad.append(f"{name} has x-since {since}, not {want}")
+          for line in bad:
+              print(f"::error file=api/operations.json::{line}")
+          sys.exit(1 if bad else 0)
+          EOF
+
   kotlin:
     runs-on: ubuntu-latest
     defaults:
