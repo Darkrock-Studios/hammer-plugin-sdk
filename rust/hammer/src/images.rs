@@ -1,7 +1,16 @@
 //! Image references in Markdown. Hammer shows a project image as `![image](hammer://image/<id>)`, or
 //! with the destination in angle brackets, `<hammer://image/<id>>`. The alt text means nothing: Hammer
 //! shows the image's own name. A reference may carry the image's layout after a `?`,
-//! `hammer://image/<id>?w=50&align=left`, which [parse_layout] reads.
+//! `hammer://image/<id>?w=50&align=left`, which [parse_layout] reads: its width as a percentage of the text
+//! width, and the side it sits against.
+//!
+//! ```ignore
+//! let scene = ops::scene::read(&project, id)?;
+//! for image_id in hammer::images::find_ids(&scene.markdown) {
+//!     let image = ops::image::get(&project, image_id)?;
+//!     hammer::log::info(&format!("{}.{}: {} bytes", image.name, image.extension, image.content.len()));
+//! }
+//! ```
 
 /// What every image reference starts with.
 pub const PREFIX: &str = "hammer://image/";
@@ -14,12 +23,14 @@ pub fn reference(image_id: i32) -> String {
 /// The side of the text an image sits against; an image without one is centred.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Align {
+    /// Against the left, `left`.
     Left,
+    /// Against the right, `right`.
     Right,
 }
 
 impl Align {
-    /// How a reference and a prose block spell the side.
+    /// How a reference and a prose block spell the side: `left` or `right`.
     pub fn key(self) -> &'static str {
         match self {
             Align::Left => "left",
@@ -33,23 +44,25 @@ impl Align {
     }
 }
 
-/// How an image is laid out on its line: `width_percent`, 1 to 100, of the text width, and the side
-/// it sits against. None is the default, 70% of the text width and centred.
+/// How an image is laid out on its line. None is each part's default: 70% of the text width, and centred.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Layout {
+    /// The width, from 1 to 100 percent of the text width.
     pub width_percent: Option<u8>,
+    /// The side it sits against.
     pub align: Option<Align>,
 }
 
 impl Layout {
-    /// A width in range as Hammer reads one; none for anything else, which takes the default.
+    /// `value` as a width when it is from 1 to 100, as Hammer reads one; none for anything else,
+    /// which takes the default.
     pub fn width(value: i64) -> Option<u8> {
         u8::try_from(value).ok().filter(|width| (1..=100).contains(width))
     }
 }
 
 /// The reference to the image `image_id` laid out as `layout`, such as `hammer://image/12?w=50&align=left`:
-/// each setting only when it is set, so a default layout is the plain [reference].
+/// each setting only when it is set, so a default layout is the plain [`reference()`].
 pub fn reference_with_layout(image_id: i32, layout: Layout) -> String {
     let mut settings = Vec::new();
     if let Some(width) = layout.width_percent {
@@ -73,9 +86,9 @@ pub fn parse_reference(reference: &str) -> Option<i32> {
     split_reference(reference).map(|(id, _)| id)
 }
 
-/// The layout a reference carries, `w` as a percentage from 1 to 100 and `align` as `left` or `right`.
-/// A setting Hammer does not know, or a value out of range, is left at its default, as is the layout
-/// of anything that [parse_reference] reads no image from.
+/// The layout a reference carries, `w` as a percentage from 1 to 100 and `align` as `left` or `right`,
+/// ignoring case. A setting Hammer does not know, or a value out of range, is left at its default, as is
+/// the layout of anything that [parse_reference] reads no image from.
 pub fn parse_layout(reference: &str) -> Layout {
     let mut layout = Layout::default();
     let Some((_, settings)) = split_reference(reference) else { return layout };
@@ -104,11 +117,11 @@ fn split_reference(reference: &str) -> Option<(i32, &str)> {
     Some((digits.parse().ok()?, settings))
 }
 
-/// Every image id `markdown` refers to, each once, in the order they first appear: in images, angle-bracket destinations, reference definitions
-/// (`[map]: hammer://image/3`), and code alike, as Hammer counts them. A reference is
-/// `hammer://image/` and its digits where no letter, digit, `_`, `+`, `.`, or `-` comes just before it
-/// and no letter, digit, or `_` just after, so `hammer://image/12x` names none. An id too large for an
-/// `i32` names none either.
+/// Every image id `markdown` refers to, each once, in the order they first appear: in images, angle-bracket
+/// destinations, reference definitions (`[map]: hammer://image/3`), and code alike, as Hammer counts them.
+/// A reference is `hammer://image/` and its digits where no ASCII letter or digit, `_`, `+`, `.`, or `-`
+/// comes just before it and no ASCII letter or digit, or `_`, just after, so `hammer://image/12x` names
+/// none. An id too large for an `i32` names none either.
 pub fn find_ids(markdown: &str) -> Vec<i32> {
     let bytes = markdown.as_bytes();
     let mut ids = Vec::new();
@@ -130,9 +143,9 @@ pub fn find_ids(markdown: &str) -> Vec<i32> {
     ids
 }
 
-/// The image a reference names, as [`parse_reference`] reads it, with its bytes: `image.get`, which
-/// the manifest must ask for. An InvalidInput error for a reference that names no image, and
-/// `image.get`'s for one not in `project`.
+/// The image a reference names, as [`parse_reference`] reads it, with its bytes, through `image.get`. Needs
+/// `image.get` or `content:read`. Fails with `InvalidInput: Not an image reference: <reference>` for one
+/// that names no image, and as `image.get` does for one not in `project`.
 pub fn get(project: &str, reference: &str) -> crate::Result<crate::ops::ImageContent> {
     match parse_reference(reference) {
         Some(id) => crate::ops::image::get(project, id),

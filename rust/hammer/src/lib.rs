@@ -1,7 +1,13 @@
-//! Hammer's plugin kit for Rust. See hammer-editor's docs/CLIENT-PLUGINS.md for the exports a plugin
-//! provides (`export`, `action`, `command`, `diagnose`) and the JSON each one is given, which always
-//! includes `locale`, the UI's language tag, for replying in the user's language. [export], [action],
-//! and [diagnose] have types for theirs.
+//! Hammer's plugin kit for Rust: Hammer's imports, its operations as typed functions ([ops]), and types
+//! for the JSON a plugin is given and returns. The crate is `hammer-plugin-kit` and its library is `hammer`,
+//! so code writes `use hammer::...`. It doesn't re-export serde or serde_json: a plugin that derives its
+//! own types or builds JSON depends on them itself.
+//!
+//! Hammer calls a plugin's exports by name: `export`, `action`, `diagnose`, and `command`. A plugin has at
+//! most one of each, so one with two actions tells them apart by [action::Request::action]. Each is given
+//! JSON, which always includes `locale`, the UI's language tag, for replying in the user's language.
+//! [export], [action], and [diagnose] have types for theirs; for `command`, define a serde struct for its
+//! input and read it with [input_json]. <https://developers.hammer.ink/reference> describes them all.
 //!
 //! An export is a `#[unsafe(no_mangle)] pub extern "C" fn` returning `i32`, whose body is [run]:
 //!
@@ -13,6 +19,18 @@
 //!         Reply::message(format!("Hello, {}", request.project)).to_json()
 //!     })
 //! }
+//! ```
+//!
+//! # Features
+//!
+//! `getrandom`: a backend for getrandom 0.3, which has none for `wasm32-unknown-unknown`, for plugins whose
+//! crates need random numbers. It reads WASI's `random_get`, the only WASI function Hammer offers for them,
+//! and fails with `getrandom::Error::UNSUPPORTED` when that does. getrandom uses it only when the plugin
+//! workspace's `.cargo/config.toml` says so:
+//!
+//! ```toml
+//! [target.wasm32-unknown-unknown]
+//! rustflags = ['--cfg', 'getrandom_backend="custom"']
 //! ```
 
 use serde::Serialize;
@@ -38,9 +56,14 @@ mod text_tests;
 mod markdown_tests;
 
 /// `text` as it should read in Markdown, such as a name or a message on an action's page, with what would
-/// format it escaped: ``\ * _ ` [ ] < > # | ~ =`` anywhere, and at the start of a line, after any spaces,
-/// a `-` or `+`, or the `.` or `)` after a number, which would start a list. The Kotlin kit's
-/// `markdownText` and the C kit's `hammer_put_markdown_text` escape the same way.
+/// format it escaped: ``\ * _ ` [ ] < > # | ~ =`` anywhere, and at the start of a line, after any spaces
+/// or tabs, a `-` or `+`, or the `.` or `)` after a number, which would start a list. So `*Interlude*`
+/// doesn't turn italic, and `1. Rain` becomes `1\. Rain`. The Kotlin kit's `markdownText` and the C kit's
+/// `hammer_put_markdown_text` escape the same way.
+///
+/// ```ignore
+/// let list: String = names.iter().map(|name| format!("- {}\n", hammer::markdown_text(name))).collect();
+/// ```
 pub fn markdown_text(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
@@ -74,7 +97,9 @@ pub fn markdown_text(text: &str) -> String {
 /// The host API version this kit targets; the manifest's `api` must match.
 pub const API_VERSION: u32 = 1;
 
+/// The longest key [cache_get] and [cache_set] take, in bytes.
 pub const CACHE_MAX_KEY: usize = 1024;
+/// The largest value [cache_set] takes, in bytes: 1 MiB.
 pub const CACHE_MAX_VALUE: usize = 1024 * 1024;
 
 // Extism's kernel keeps the call's input, output, and any memory passed to or from Hammer. Offsets are
@@ -195,11 +220,19 @@ fn message_from_kernel(offset: u64) -> (Vec<u8>, Option<Vec<u8>>) {
 }
 
 /// A failure to report to the user. `?` converts any error into one, and `.into()` a message.
+///
+/// ```ignore
+/// let request = hammer::input_json::<Request>().map_err(|_| "No project to report on")?;
+/// ```
 pub type Error = Box<dyn std::error::Error>;
 
+/// What an export's body and most of the kit's functions return.
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// Runs an export's body: its output on success, its message on failure, and a panic's message too.
+/// Runs an export's body, and returns what the export should. On Ok, the body's output, such as a `String`
+/// or `Vec<u8>`, is the call's, and this returns 0; on Err, the user sees the error's message, and this
+/// returns 1. A panic traps, but the user sees its message too: the first `run` installs a panic hook for
+/// that, replacing any other.
 pub fn run<O: AsRef<[u8]>>(body: impl FnOnce() -> Result<O>) -> i32 {
     static PANIC_HOOK: Once = Once::new();
     // A panic aborts the call with a trap; the message set here is what the user sees.
@@ -221,6 +254,7 @@ fn set_error(message: &str) {
     unsafe { error_set(to_kernel(message.as_bytes())) };
 }
 
+/// The call's input, as raw bytes.
 pub fn input() -> Vec<u8> {
     unsafe {
         let size = input_length() as usize;
@@ -238,6 +272,7 @@ pub fn input() -> Vec<u8> {
     }
 }
 
+/// The call's input, JSON, read into a `T`; Err when it isn't one.
 pub fn input_json<T: DeserializeOwned>() -> Result<T> {
     Ok(serde_json::from_slice(&input())?)
 }
@@ -256,9 +291,14 @@ struct ReplyError {
     message: String,
 }
 
-/// Runs a Hammer operation the manifest has permission for, such as
-/// `call::<Tree>("scene.tree", &json!({"project": name}))`. A failure's message starts with its kind:
-/// NotFound, InvalidInput, PermissionDenied, or Failed.
+/// Runs a Hammer operation the manifest's `[permissions] operations` asks for, such as
+/// `call::<Tree>("scene.tree", &json!({"project": name}))`, and reads its output into a `T`: `()` or an
+/// `Option` for one that returns nothing, since a null output is a success. Prefer the typed functions in
+/// [ops], and this for an output type of your own.
+///
+/// A failure's message is `<kind>: <message>`, its kind NotFound, InvalidInput, PermissionDenied,
+/// Unauthorized (the sync server wants a new sign-in), Busy (such as a project that is syncing: try again
+/// shortly), or Failed.
 pub fn call<T: DeserializeOwned>(operation: &str, input: &impl Serialize) -> Result<T> {
     let reply = dispatch(&[&request(operation, input)?]);
     let json = from_kernel(reply);
@@ -266,9 +306,12 @@ pub fn call<T: DeserializeOwned>(operation: &str, input: &impl Serialize) -> Res
     output(&json)
 }
 
-/// Runs an operation whose output is bytes, one whose descriptor says `"bytes": "output"` such as
-/// `image.bytes`, and returns them. Hammer sends them raw after its reply instead of as base64.
-/// Failures are as [call]'s.
+/// Runs an operation whose output is bytes, one whose descriptor in `ops.list` says `"bytes": "output"`
+/// such as `image.bytes`, and returns them. Hammer sends them raw after its reply instead of as base64.
+/// Failures are as [call]'s, and `Failed: Hammer sent no bytes for <operation>` when none came.
+///
+/// Needs Hammer 4.1: check `ops.list` first in a plugin that also runs on an older one, which fails these
+/// operations as NotFound.
 pub fn call_bytes(operation: &str, input: &impl Serialize) -> Result<Vec<u8>> {
     let reply = dispatch(&[&request(operation, input)?]);
     let (json, body) = message_from_kernel(reply);
@@ -277,9 +320,12 @@ pub fn call_bytes(operation: &str, input: &impl Serialize) -> Result<Vec<u8>> {
     body.ok_or_else(|| format!("Failed: Hammer sent no bytes for {operation}").into())
 }
 
-/// Runs an operation that takes bytes, one whose descriptor says `"bytes": "input"` such as
-/// `image.add.bytes`: `input` leaves out `content`, and `bytes` go raw after it instead of as base64.
-/// Failures are as [call]'s.
+/// Runs an operation that takes bytes, one whose descriptor in `ops.list` says `"bytes": "input"` such as
+/// `image.add.bytes`, and reads its output into a `T`: `input` leaves out `content`, and `bytes` go raw
+/// after it instead of as base64. Failures are as [call]'s.
+///
+/// Needs Hammer 4.1: check `ops.list` first in a plugin that also runs on an older one, which fails any
+/// request carrying bytes as InvalidInput.
 pub fn call_with_bytes<T: DeserializeOwned>(operation: &str, input: &impl Serialize, bytes: &[u8]) -> Result<T> {
     let reply = dispatch(&[&request(operation, input)?, &[0], bytes]);
     let json = from_kernel(reply);
@@ -314,12 +360,12 @@ fn output<T: DeserializeOwned>(json: &[u8]) -> Result<T> {
     }
 }
 
-// The plugin's own cache, kept by Hammer between calls and runs. Hammer may drop any value at any
-// time, and clears them all when the plugin is installed again or uninstalled. A call still running on
-// the old version during an install may write after the clear, so put a version in keys whose values'
-// format may change.
-
-/// The value cached under `key`, or None when there is none.
+/// The value cached under `key`, or None when there is none or the key is over [CACHE_MAX_KEY].
+///
+/// Each plugin has its own cache, which Hammer keeps between calls and runs. Hammer may drop any value at
+/// any time, and clears them all when the plugin is installed again or uninstalled. A call still running on
+/// the old version during an install may write after the clear, so put a version in keys whose values'
+/// format may change.
 pub fn cache_get(key: &str) -> Option<Vec<u8>> {
     if key.len() > CACHE_MAX_KEY {
         return None;
@@ -335,8 +381,8 @@ pub fn cache_get(key: &str) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// Caches `value` under `key`; an empty value removes it. False, storing nothing, when either is over
-/// its limit.
+/// Caches `value` under `key`, for [cache_get]; an empty value removes it. False, storing nothing, when the
+/// key is over [CACHE_MAX_KEY] or the value over [CACHE_MAX_VALUE].
 pub fn cache_set(key: &str, value: &[u8]) -> bool {
     if key.len() > CACHE_MAX_KEY || value.len() > CACHE_MAX_VALUE {
         return false;
@@ -368,9 +414,9 @@ pub fn resource(name: &str) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// Reports how far an action has got: `fraction` from 0 to 1 when known, and a line saying what it is
-/// doing. Hammer shows it while the action runs. When the user has stopped the run, the call does not
-/// return: the action ends there.
+/// Reports how far an action has got: `fraction` from 0 to 1 when known, clamped to that, and a line saying
+/// what it is doing. Hammer shows it while the action runs. When the user has stopped the run, the call
+/// does not return: the action ends there.
 pub fn progress(fraction: Option<f64>, message: Option<&str>) {
     #[derive(Serialize)]
     struct Report<'a> {
@@ -389,16 +435,20 @@ pub fn progress(fraction: Option<f64>, message: Option<&str>) {
 }
 
 /// The UTF-8 byte offset of each character of `text`, plus one for its end, so a range counted in
-/// characters becomes the byte range Hammer expects.
+/// characters becomes the byte range Hammer expects: characters `start..end` are the bytes
+/// `offsets[start]..offsets[end]`.
 pub fn char_byte_offsets(text: &str) -> Vec<usize> {
     text.char_indices().map(|(at, _)| at).chain(std::iter::once(text.len())).collect()
 }
 
-/// A word in a text: `text`, from byte `start` up to `end`, the offsets a [`diagnose::Diagnostic`] takes.
+/// A word [words] found, with the offsets a [`diagnose::Diagnostic`] takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Word<'a> {
+    /// The word itself.
     pub text: &'a str,
+    /// The UTF-8 byte offset in the text where it starts.
     pub start: usize,
+    /// The byte offset just after it.
     pub end: usize,
 }
 
@@ -414,6 +464,12 @@ pub struct Word<'a> {
 ///
 /// Letters come from a table of Unicode 17, the same one the Kotlin kit's `words` and the C kit's
 /// `hammer_words` use, so all three split text the same way.
+///
+/// ```ignore
+/// for word in hammer::words(text).filter(|it| it.text.eq_ignore_ascii_case("very")) {
+///     // word.start..word.end is the range a Diagnostic takes
+/// }
+/// ```
 pub fn words(text: &str) -> impl Iterator<Item = Word<'_>> {
     let class_at = move |at: usize| text[at..].chars().next().map_or(word_class::OTHER, word_class::of);
     let after = move |at: usize| at + text[at..].chars().next().map_or(0, char::len_utf8);
@@ -495,6 +551,7 @@ mod random {
     }
 }
 
+/// Writes to Hammer's own log, where a message reads `Plugin '<id>': <message>`.
 pub mod log {
     fn send(to: unsafe extern "C" fn(u64), message: &str) {
         let handle = super::to_kernel(message.as_bytes());
@@ -504,18 +561,22 @@ pub mod log {
         }
     }
 
+    /// Logs `message` at debug level.
     pub fn debug(message: &str) {
         send(super::log_debug, message)
     }
 
+    /// Logs `message` at info level.
     pub fn info(message: &str) {
         send(super::log_info, message)
     }
 
+    /// Logs `message` at warn level.
     pub fn warn(message: &str) {
         send(super::log_warn, message)
     }
 
+    /// Logs `message` at error level.
     pub fn error(message: &str) {
         send(super::log_error, message)
     }

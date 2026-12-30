@@ -1,5 +1,6 @@
 //! HTTP requests, through Extism's `http_request`. Hammer allows only the hosts the manifest names
-//! under `permissions.http`, which the user approves at install; a request to any other ends the call.
+//! under `permissions.http`, which the user approves at install, and an address the user enters in the
+//! setting `permissions.userHosts` names; a request to any other ends the call.
 
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -10,20 +11,25 @@ unsafe extern "C" {
     fn http_status_code() -> i32;
 }
 
+/// What a host replied.
 pub struct Response {
+    /// The HTTP status code.
     pub status: u16,
+    /// The body's bytes; empty when there was none.
     pub body: Vec<u8>,
 }
 
 impl Response {
+    /// Whether the status is from 200 to 299.
     pub fn is_success(&self) -> bool {
         (200..300).contains(&self.status)
     }
 }
 
-/// Sends a request and waits for its response. A response of any status is Ok. A request Hammer
-/// refuses, such as to a host the manifest does not name, or one with no response, such as on a
-/// network that is down, ends the call with Hammer's error rather than returning.
+/// Sends a request and waits for its response. A response of any status is Ok, so check
+/// [Response::is_success]. An empty body isn't sent. A request Hammer refuses, such as to a host the
+/// manifest does not name, or one with no response, such as on a network that is down, ends the call with
+/// Hammer's error rather than returning.
 pub fn request(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&[u8]>) -> crate::Result<Response> {
     #[derive(Serialize)]
     struct Request<'a> {
@@ -52,7 +58,7 @@ pub fn request(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&
     }
 }
 
-/// `application/x-www-form-urlencoded` form data from its fields.
+/// `fields` as `application/x-www-form-urlencoded` form data, such as `text=a+b%26c&x=%C3%A9`.
 pub fn form(fields: &[(&str, &str)]) -> String {
     fields.iter().map(|(name, value)| format!("{}={}", encode(name), encode(value))).collect::<Vec<_>>().join("&")
 }

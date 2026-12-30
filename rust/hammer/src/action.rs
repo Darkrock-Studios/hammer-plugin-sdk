@@ -3,7 +3,10 @@
 //! A reply with a [Page] shows it in the action's dialog; pressing one of the page's buttons calls the
 //! action again with the button's id, the page's values as [Request::input], and the page's `state`.
 //! A reply with `errors` keeps the user on the page they were on, one with `open` ends the action and
-//! goes to an item, and one with none of these ends the action. A `message` is shown briefly either way.
+//! goes to an item, and one with none of these ends the action or, after a change call, leaves the page as
+//! it was. A `message` is shown briefly either way.
+//!
+//! A field with [`Field::on_change()`] calls the action when the user changes it, rather than at a button.
 //!
 //! ```ignore
 //! let page = Page {
@@ -21,28 +24,33 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
+/// What the `action` export is given: read it with [crate::input_json].
 #[derive(Deserialize)]
 pub struct Request {
     /// Which of the manifest's `[[actions]]` to run.
     pub action: String,
+    /// The project's name.
     pub project: String,
     /// The plugin's declared settings, every key present.
     #[serde(default)]
     pub settings: Map<String, Value>,
     /// A value for each field of the page the user was on; on the first call, the action's
-    /// `[[actions.field]]`s.
+    /// `[[actions.field]]`s. [`Request::input()`] reads it into a type.
     #[serde(default)]
     pub input: Map<String, Value>,
+    /// Where the action was run from.
     #[serde(default)]
     pub context: Context,
     /// The id of the button pressed; none on the first call, which opens the action or runs the
-    /// manifest's fields.
+    /// manifest's fields, and on a change call.
     #[serde(default)]
     pub button: Option<String>,
-    /// The key of the `on_change` field whose change made this call; none for any other. Needs Hammer 4.1.
+    /// The key of the [`Field::on_change()`] field whose change made this call; none for any other. Needs
+    /// Hammer 4.1.
     #[serde(default)]
     pub changed: Option<String>,
-    /// The last page's `state`, as it was written; none on the first call.
+    /// The last page's `state`, as it was written; none on the first call. [`Request::state()`] reads it into
+    /// a type.
     #[serde(default)]
     pub state: Option<Value>,
     /// Set on the first call after Hammer restored a run the user had left.
@@ -65,11 +73,13 @@ impl Request {
     }
 }
 
-/// The screen an action was run from, and the id of the item it shows there (none on Project Home).
+/// The screen an action was run from, and the item it shows. The default, for a request without one, is
+/// `project` with no id.
 #[derive(Deserialize)]
 pub struct Context {
     /// `project`, `scene`, `note`, `entry`, or `event`.
     pub place: String,
+    /// The id of the item the screen shows; none on Project Home.
     #[serde(default)]
     pub id: Option<i64>,
 }
@@ -81,9 +91,15 @@ impl Default for Context {
 }
 
 /// What an `action` export returns, as [Reply::to_json]. Every part is optional; the default ends the
-/// action without a word.
+/// action without a word or, after a change call, leaves the page as it was. Each constructor sets one
+/// part; struct update syntax combines them:
+///
+/// ```ignore
+/// Reply { message: Some("Added".into()), ..Reply::open(Open::new("entry", Some(12))) }
+/// ```
 #[derive(Serialize, Default)]
 pub struct Reply {
+    /// A page to show in the action's dialog.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<Page>,
     /// Shown briefly, whatever else the reply does.
@@ -99,7 +115,7 @@ pub struct Reply {
 }
 
 impl Reply {
-    /// Ends the action, showing `message` briefly.
+    /// Ends the action or, after a change call, leaves the page as it was, showing `message` briefly.
     pub fn message(message: impl Into<String>) -> Reply {
         Reply { message: Some(message.into()), ..Reply::default() }
     }
@@ -109,6 +125,7 @@ impl Reply {
         Reply::page(Page { markdown: Some(markdown.into()), ..Page::default() })
     }
 
+    /// Shows `page` in the action's dialog.
     pub fn page(page: Page) -> Reply {
         Reply { page: Some(page), ..Reply::default() }
     }
@@ -124,67 +141,83 @@ impl Reply {
         Reply { open: Some(open), ..Reply::default() }
     }
 
-    /// What the `action` export returns for this reply.
+    /// What the `action` export returns for this reply, from [crate::run]'s body.
     pub fn to_json(&self) -> crate::Result<String> {
         Ok(serde_json::to_string(self)?)
     }
 }
 
-/// What the action's dialog shows: a title, markdown, the fields in order, and buttons.
+/// What the action's dialog shows. Every part is optional.
 #[derive(Serialize, Default)]
 pub struct Page {
+    /// The page's title.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// Markdown shown on the page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub markdown: Option<String>,
+    /// The fields to fill in, in order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<Field>,
+    /// The buttons, each calling the action again.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub buttons: Vec<Button>,
-    /// Handed back untouched as the next call's [Request::state]. Hammer never reads it, and fails a
+    /// Handed back untouched as the next call's [`Request::state()`]. Hammer never reads it, and fails a
     /// call whose state is over 1 MiB as JSON.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<Value>,
 }
 
 impl Page {
-    /// The page with `state` as its state, for [Request::state] to read back.
+    /// The page with `state` as its state, for [`Request::state()`] to read back.
     pub fn with_state(mut self, state: &impl Serialize) -> crate::Result<Page> {
         self.state = Some(serde_json::to_value(state)?);
         Ok(self)
     }
 }
 
-/// A field of a page. Its value comes back in the next call's input under its key: a string for
-/// `text` and `choice`, a bool, an integer, for `scenes` a list of scene ids (one id or null when
-/// [Field::single]), for `entity` an [EntityRef] or null (a list of them when [Field::multiple]), and
-/// for `file` a [PickedFile] or null. Hammer checks `required`, an `int`'s bounds, a `choice`'s
-/// options, that an `entity`'s picks exist and match its filters, and a `file`'s size and extension
-/// before calling, unless the button pressed skips them. A `file` field needs Hammer 4.1.
+/// A field of a page, made by a constructor such as [Field::text] and the modifiers chained on it. Its
+/// value comes back in the next call's input under its key: a string for `text` and `choice`, a bool, an
+/// integer, for `scenes` a list of scene ids (one id or null when [Field::single]), for `entity` an
+/// [EntityRef] or null (a list of them when [`Field::multiple()`]), and for `file` a [PickedFile] or null. A
+/// `markdown` field has none, and isn't in the input.
+///
+/// Hammer checks `required`, an `int`'s bounds, a `choice`'s options, that an `entity`'s picks exist and
+/// match its filters, and a `file`'s size and extension before calling, unless the button pressed skips
+/// them or a change made the call. `file` and `markdown` fields and `on_change` need Hammer 4.1.
 #[derive(Serialize, Clone)]
 pub struct Field {
+    /// What its value goes by in the input, and its message in [Reply::errors].
     pub key: String,
+    /// What kind of field it is, `type` in the JSON.
     #[serde(rename = "type")]
     pub kind: FieldKind,
-    /// Empty for a `markdown` field, which has none and ignores it.
+    /// The name shown for it. Empty for a `markdown` field, which has none and ignores it.
     pub label: String,
+    /// A line of help shown with it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
-    /// For `text`, not blank; for `scenes`, not empty; for `entity` and `file`, a pick.
+    /// Whether it must be filled in: for `text`, not blank; for `scenes`, not empty; for `entity` and `file`,
+    /// a pick. The other kinds ignore it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub required: bool,
     /// The initial value; none for the kind's own: false, `min` or 0, the first option, "", or none. A
     /// `file` has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default: Option<Value>,
+    /// The least an `int` may be; none for no bound.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min: Option<i64>,
+    /// The most an `int` may be; none for no bound.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max: Option<i64>,
+    /// What a `choice` offers.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<Choice>,
+    /// What edits a `text`.
     #[serde(skip_serializing_if = "TextFormat::is_plain")]
     pub format: TextFormat,
+    /// Whether a plain `text` has several lines.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub multiline: bool,
     /// An `entity`'s kinds of item: `scene`, `note`, `entry`, or `event`; all four when empty.
@@ -200,7 +233,8 @@ pub struct Field {
     /// `entity`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub multiple: Option<bool>,
-    /// A `file`'s extensions, lowercase and without the dot, such as `zip`; any file when empty.
+    /// A `file`'s extensions, each 1 to 16 lowercase letters and digits, without the dot, such as `zip`; any
+    /// file when empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub extensions: Vec<String>,
     /// The largest file a `file` field takes, in MiB, from 1 to [FILE_MAX_MIB]; none for
@@ -210,7 +244,8 @@ pub struct Field {
     /// A `markdown` field's text.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub markdown: Option<String>,
-    /// Whether a change calls the action, with `changed` set to [Field::key]. Needs Hammer 4.1.
+    /// Whether a change calls the action, as [`Field::on_change()`] describes; only for a `bool`, `choice`,
+    /// `scenes`, or `entity`. Needs Hammer 4.1.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub on_change: bool,
 }
@@ -221,27 +256,39 @@ pub const FILE_DEFAULT_MIB: u32 = 8;
 /// The most a `file` field's `max_mib` may be.
 pub const FILE_MAX_MIB: u32 = 32;
 
+/// A field's type, lowercase in the JSON. [Field]'s constructors set it.
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum FieldKind {
+    /// [Field::text]'s.
     Text,
+    /// [Field::bool]'s.
     Bool,
+    /// [Field::int]'s.
     Int,
+    /// [Field::choice]'s.
     Choice,
+    /// [Field::scenes]'s.
     Scenes,
+    /// [Field::entity]'s.
     Entity,
+    /// [Field::file]'s. Needs Hammer 4.1.
     File,
+    /// [`Field::markdown()`]'s. Needs Hammer 4.1.
     Markdown,
 }
 
-/// What edits a `text` field: an ordinary text field, or the scene editor's, whose value is markdown,
-/// with its format bar or the extended one (highlight, task lists, tables).
+/// What edits a `text` field: `plain`, `rich`, or `rich-extended` in the JSON. The value of the last two is
+/// markdown.
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Default, Debug)]
 #[serde(rename_all = "kebab-case")]
 pub enum TextFormat {
+    /// An ordinary text field.
     #[default]
     Plain,
+    /// The scene editor's, with its format bar.
     Rich,
+    /// The scene editor's, with the extended format bar: highlight, task lists, and tables.
     RichExtended,
 }
 
@@ -251,14 +298,17 @@ impl TextFormat {
     }
 }
 
-/// One of a `choice` field's options: `value` is what comes back in the input, `label` what is shown.
+/// One of a `choice` field's options.
 #[derive(Serialize, Clone)]
 pub struct Choice {
+    /// What comes back in the input.
     pub value: String,
+    /// What the user sees.
     pub label: String,
 }
 
 impl Choice {
+    /// An option shown as `label`, whose value is `value`.
     pub fn new(value: impl Into<String>, label: impl Into<String>) -> Choice {
         Choice { value: value.into(), label: label.into() }
     }
@@ -289,20 +339,22 @@ impl Field {
         }
     }
 
-    /// A text field, plain unless given a [Field::format].
+    /// A text field, plain unless given a [`Field::format()`].
     pub fn text(key: impl Into<String>, label: impl Into<String>) -> Field {
         Field::new(key, FieldKind::Text, label)
     }
 
+    /// A yes-or-no field, whose value is a bool.
     pub fn bool(key: impl Into<String>, label: impl Into<String>) -> Field {
         Field::new(key, FieldKind::Bool, label)
     }
 
+    /// A whole number, from `min` to `max` where they are set.
     pub fn int(key: impl Into<String>, label: impl Into<String>, min: Option<i64>, max: Option<i64>) -> Field {
         Field { min, max, ..Field::new(key, FieldKind::Int, label) }
     }
 
-    /// A choice of `options`, at least one.
+    /// A choice of `options`, at least one. Its value is the chosen one's [Choice::value].
     pub fn choice(key: impl Into<String>, label: impl Into<String>, options: Vec<Choice>) -> Field {
         Field { options, ..Field::new(key, FieldKind::Choice, label) }
     }
@@ -313,139 +365,197 @@ impl Field {
     }
 
     /// An item of the project picked by name: one [EntityRef] or null, or a list with
-    /// [Field::multiple]. [Field::kinds], [Field::entry_types], and [Field::tags] narrow what the
-    /// picker offers. Hammer shows a default that is gone or does not match as empty.
+    /// [`Field::multiple()`]. [`Field::kinds()`], [`Field::entry_types()`], and [`Field::tags()`] narrow what
+    /// the picker offers. Hammer shows a default that is gone or does not match as empty.
     pub fn entity(key: impl Into<String>, label: impl Into<String>) -> Field {
         Field::new(key, FieldKind::Entity, label)
     }
 
-    /// A file the user picks from their device: a [PickedFile], or null until one is picked.
-    /// [Field::extensions] narrows what the picker offers, and Hammer refuses a file larger than
-    /// [Field::max_mib]. Needs Hammer 4.1.
+    /// One file the user picks from their device: a [PickedFile], whose bytes [PickedFile::read] gets, or null
+    /// until one is picked. It has no default. [`Field::extensions()`] and [`Field::max_mib()`] narrow what it
+    /// takes. Hammer refuses a file too large or of another extension when it is picked, saying why under the
+    /// field. It also refuses one too large to read on the device, about 16 MiB on a typical Android phone, so
+    /// keep the default for a plugin meant for phones.
+    ///
+    /// Needs Hammer 4.1: an older one refuses to install a plugin whose manifest has a file field, and fails
+    /// to show a page with one.
     pub fn file(key: impl Into<String>, label: impl Into<String>) -> Field {
         Field::new(key, FieldKind::File, label)
     }
 
-    /// Markdown shown among the fields, taking no input. Needs Hammer 4.1.
+    /// Markdown shown among the fields, such as a heading for those after it. It takes no input, so it has no
+    /// value and no label.
+    ///
+    /// Needs Hammer 4.1: an older one refuses to install a plugin whose manifest has a markdown field, and
+    /// fails to show a page with one.
     pub fn markdown(key: impl Into<String>, markdown: impl Into<String>) -> Field {
         Field { markdown: Some(markdown.into()), ..Field::new(key, FieldKind::Markdown, "") }
     }
 
-    /// Calls the action when a `bool`, `choice`, `scenes`, or `entity` field changes, with `changed`
-    /// set to its key. Needs Hammer 4.1.
+    /// Calls the action when the user changes the value, with [Request::changed] set to the field's key, no
+    /// button, the page's values as they stand, and its state. Only for a `bool`, `choice`, `scenes`, or
+    /// `entity` field; Hammer refuses it on any other. A field of several picks calls once, when its picker
+    /// closes.
+    ///
+    /// Hammer checks nothing first, and the page takes no edits until the reply. A page in reply takes this
+    /// one's place starting from its own defaults, so pass back what was entered; a reply with no page, errors,
+    /// or item to open leaves the page as it was. Needs Hammer 4.1; an older one ignores it.
+    ///
+    /// ```ignore
+    /// let fields = vec![
+    ///     Field::markdown("grammar", "### Grammar"),
+    ///     Field::choice("pos", "Part of speech", parts).on_change(),
+    /// ];
+    /// ```
     pub fn on_change(mut self) -> Field {
         self.on_change = true;
         self
     }
 
+    /// A line of help shown with the field.
     pub fn hint(mut self, hint: impl Into<String>) -> Field {
         self.hint = Some(hint.into());
         self
     }
 
+    /// Makes the field one that must be filled in, as [`field@Field::required`] says for each kind.
     pub fn required(mut self) -> Field {
         self.required = true;
         self
     }
 
     /// The initial value, such as `"elvish"`, `8`, `true`, `vec![3, 4]`, or an [EntityRef] (a `Vec` of
-    /// them for an entity with [Field::multiple]).
+    /// them for an entity with [`Field::multiple()`]). [`field@Field::default`] says what each kind has without
+    /// one.
     pub fn default(mut self, value: impl Into<Value>) -> Field {
         self.default = Some(value.into());
         self
     }
 
+    /// What edits a `text` field.
     pub fn format(mut self, format: TextFormat) -> Field {
         self.format = format;
         self
     }
 
-    /// A plain text field of several lines.
+    /// Makes a plain text field one of several lines.
     pub fn multiline(mut self) -> Field {
         self.multiline = true;
         self
     }
 
-    /// Scenes as one scene, or null, instead of a list.
+    /// Scenes as one scene, or null, instead of a list. On an entity, undoes [`Field::multiple()`].
     pub fn single(mut self) -> Field {
         self.multiple = (self.kind != FieldKind::Entity).then_some(false);
         self
     }
 
-    /// An entity as a list of items instead of one. A file field takes one file whatever it says.
+    /// An entity as a list of items instead of one. On scenes, undoes [Field::single]. A file field takes one
+    /// file whatever it says.
     pub fn multiple(mut self) -> Field {
         self.multiple = (!matches!(self.kind, FieldKind::Scenes | FieldKind::File)).then_some(true);
         self
     }
 
-    /// The kinds of item an entity picks: `scene`, `note`, `entry`, or `event`.
+    /// The kinds of item an entity picks: `scene`, `note`, `entry`, or `event`; all four when not set.
     pub fn kinds(mut self, kinds: &[&str]) -> Field {
         self.kinds = kinds.iter().map(|it| it.to_string()).collect();
         self
     }
 
     /// The types of entry an entity picks, with `entry` among its kinds: `person`, `place`, `thing`,
-    /// `event`, or `idea`.
+    /// `event`, or `idea`; any when not set.
     pub fn entry_types(mut self, types: &[&str]) -> Field {
         self.entry_types = types.iter().map(|it| it.to_string()).collect();
         self
     }
 
-    /// Tags an entity's item needs one of.
+    /// Tags an entity's item needs one of; any item when not set.
     pub fn tags(mut self, tags: &[&str]) -> Field {
         self.tags = tags.iter().map(|it| it.to_string()).collect();
         self
     }
 
-    /// The extensions a file may have, lowercase and without the dot, such as `zip`.
+    /// The extensions a file may have, each 1 to 16 lowercase letters and digits, without the dot, such as
+    /// `zip`; any file when not set.
     pub fn extensions(mut self, extensions: &[&str]) -> Field {
         self.extensions = extensions.iter().map(|it| it.to_string()).collect();
         self
     }
 
-    /// The largest file taken, in MiB, from 1 to [FILE_MAX_MIB].
+    /// The largest file taken, in MiB, from 1 to [FILE_MAX_MIB]; [FILE_DEFAULT_MIB] when not set.
     pub fn max_mib(mut self, mib: u32) -> Field {
         self.max_mib = Some(mib);
         self
     }
 }
 
-/// A file the user picked in a `file` field: `key` the field's, `name` without its directory,
-/// `extension` lowercase and without the dot (`""` when it has none), and `size` in bytes. Read a field
-/// as `Option<PickedFile>`, or `PickedFile` when it is required, and its bytes with [PickedFile::read].
+/// A file the user picked in a `file` field, without its bytes, which [PickedFile::read] gets. Read a field
+/// as `Option<PickedFile>`, or `PickedFile` when it is required:
+///
+/// ```ignore
+/// #[derive(Deserialize)]
+/// struct Upload {
+///     book: PickedFile,
+/// }
+///
+/// let bytes = request.input::<Upload>()?.book.read()?;
+/// ```
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 pub struct PickedFile {
+    /// The field's key.
     pub key: String,
+    /// The file's name, without its directory.
     pub name: String,
+    /// What follows the last dot in the name, lowercase; `""` when it has none.
     pub extension: String,
+    /// Its size in bytes, to check before reading it.
     pub size: u64,
 }
 
 impl PickedFile {
-    /// A file as Hammer sends it, picked in the field `key`: for tests that fill a file field.
+    /// A file as Hammer sends it, picked in the field `key`, its extension taken from `name`: for tests that
+    /// fill a file field.
     pub fn new(key: impl Into<String>, name: impl Into<String>, size: u64) -> PickedFile {
         let name = name.into();
         let extension = name.rsplit_once('.').map(|(_, it)| it.to_lowercase()).unwrap_or_default();
         PickedFile { key: key.into(), name, extension, size }
     }
 
-    /// The file's bytes, through Hammer's `action.file`. Only the action call given this file can read
-    /// it; any other gets NotFound.
+    /// The file's bytes, through Hammer's `action.file`. Only the action call given the file can read it, and
+    /// any other gets NotFound: the next page, and a run restored with `keep`, start with file fields empty. So
+    /// keep what later pages need in their state or the cache. Needs no permission.
+    ///
+    /// The bytes and what is made of them are in memory at once, so for large files raise the manifest's
+    /// `[limits] memory` by about twice `max_mib`. Fails with Failed when the file doesn't fit in what Hammer
+    /// can pass the plugin on this device.
     pub fn read(&self) -> crate::Result<Vec<u8>> {
         crate::call_bytes("action.file", &serde_json::json!({"key": self.key}))
     }
 }
 
-/// An item of the project, as an `entity` field's value: `kind` is `scene`, `note`, `entry`, or
-/// `event`, and `id` the item's. Read one field as `Option<EntityRef>` and one with
-/// [Field::multiple] as `Vec<EntityRef>`; `Open::new(&it.kind, Some(it.id))` goes to it.
+/// An item of the project, as an `entity` field's value or default. Read one field as `Option<EntityRef>` and
+/// one with [`Field::multiple()`] as `Vec<EntityRef>`; `Open::new(&it.kind, Some(it.id))` goes to it.
+///
+/// ```ignore
+/// #[derive(Deserialize)]
+/// struct Picks {
+///     who: Option<EntityRef>,
+///     cast: Vec<EntityRef>,
+/// }
+///
+/// let picks: Picks = request.input()?;
+/// ```
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 pub struct EntityRef {
+    /// `scene`, `note`, `entry`, or `event`.
     pub kind: String,
+    /// The item's id.
     pub id: i64,
 }
 
 impl EntityRef {
+    /// The item `id` of `kind`.
     pub fn new(kind: impl Into<String>, id: i64) -> EntityRef {
         EntityRef { kind: kind.into(), id }
     }
@@ -457,14 +567,17 @@ impl From<EntityRef> for Value {
     }
 }
 
-/// A button of a page. Pressing it calls the action again with its id as [Request::button]. It sits in
-/// the dialog's footer, or with `inline` under the markdown, for acting on something in it.
+/// A button of a page. Pressing it calls the action again with its id as [Request::button].
 #[derive(Serialize, Clone)]
 pub struct Button {
+    /// What [Request::button] is when it is pressed.
     pub id: String,
+    /// What the button says.
     pub label: String,
+    /// Whether it is the page's main button.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub primary: bool,
+    /// Whether it sits under the markdown, for acting on something in it, instead of in the dialog's footer.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub inline: bool,
     /// Whether Hammer checks the page's fields before calling.
@@ -473,15 +586,18 @@ pub struct Button {
 }
 
 impl Button {
+    /// A button in the footer, not the main one, that has Hammer check the fields first.
     pub fn new(id: impl Into<String>, label: impl Into<String>) -> Button {
         Button { id: id.into(), label: label.into(), primary: false, inline: false, validate: true }
     }
 
+    /// Makes it the page's main button.
     pub fn primary(mut self) -> Button {
         self.primary = true;
         self
     }
 
+    /// Puts it under the markdown instead of in the footer.
     pub fn inline(mut self) -> Button {
         self.inline = true;
         self
@@ -494,16 +610,18 @@ impl Button {
     }
 }
 
-/// An item for Hammer to go to: `place` is `project`, `scene`, `note`, `entry`, or `event`, and `id`
-/// the item's (none for `project`). An id that does not exist fails.
+/// An item for Hammer to go to. An id that does not exist fails.
 #[derive(Serialize, Clone)]
 pub struct Open {
+    /// `project`, `scene`, `note`, `entry`, or `event`.
     pub place: String,
+    /// The item's id; none for `project`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<i64>,
 }
 
 impl Open {
+    /// The item `id` at `place`; none for `project`.
     pub fn new(place: impl Into<String>, id: Option<i64>) -> Open {
         Open { place: place.into(), id }
     }

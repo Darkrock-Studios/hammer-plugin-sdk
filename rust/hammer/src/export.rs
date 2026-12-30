@@ -1,11 +1,20 @@
 //! The `export` export: renders one of the manifest's `[[exporters]]` formats from the story, and
 //! returns the file's bytes.
 //!
+//! ```ignore
+//! let request: hammer::export::Request = hammer::input_json()?;
+//! let mut text = format!("{}\n", request.project_name);
+//! for chapter in &request.chapters {
+//!     text += &format!("{}: {} scenes\n", chapter.name, chapter.scenes.len());
+//! }
+//! Ok(text)
+//! ```
+//!
 //! An exporter whose manifest entry sets `images = true` gets the files of the images the story shows
 //! in [Request::images], and with `cover = true` as well, the project's cover. In markdown, an image
 //! is `![image](hammer://image/<id>)`, which [crate::images] reads; in prose, a line holding only an
 //! image is a block `{"type": "image", "id": 5, "name": "Map"}`, which [prose_image_id] reads, with the
-//! layout the author gave it (`"width"` and `"align"`) for [prose_image_layout]. An image
+//! layout the user gave it (`"width"` and `"align"`) for [prose_image_layout]. An image
 //! inside a line, or one whose file Hammer could not read, is its name as text, never a block.
 //!
 //! ```ignore
@@ -36,18 +45,22 @@ use serde_json::{Map, Value};
 
 use crate::images::{Align, Layout};
 
+/// What the `export` export is given, camelCase in the JSON: read it with [crate::input_json].
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Request {
     /// Which of the manifest's `[[exporters]]` formats to render.
     pub format: String,
+    /// The project's name.
     pub project_name: String,
-    /// The project's BCP 47 tag.
+    /// The project's BCP 47 tag; `en` when the request has none.
     #[serde(default = "english")]
     pub language: String,
-    /// Whether the scene tree's top-level nodes are chapters; when not, the story is one chapter.
+    /// Whether the scene tree's top-level nodes are chapters; when not, the story is one chapter. True when
+    /// the request doesn't say.
     #[serde(default = "yes")]
     pub top_level_as_chapters: bool,
+    /// The story, chapter by chapter.
     #[serde(default)]
     pub chapters: Vec<Chapter>,
     /// The plugin's declared settings, every key present.
@@ -79,16 +92,19 @@ impl Request {
 }
 
 /// A chapter's scenes: as markdown in `scenes`, or, for a format whose manifest entry sets
-/// `input = "prose"`, in `prose` as Hammer's parsed blocks, one list of blocks per scene.
+/// `input = "prose"`, in `prose` as Hammer's parsed blocks. The other is empty.
 ///
 /// With `images = true`, a line holding only an image is an `image` block, which [prose_image_id]
 /// reads; an image inside a line, or one whose file Hammer could not read, is its name as text, never a
 /// block.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Chapter {
+    /// The chapter's name.
     pub name: String,
+    /// Each scene's markdown.
     #[serde(default)]
     pub scenes: Vec<String>,
+    /// Each scene's blocks.
     #[serde(default)]
     pub prose: Vec<Vec<Value>>,
 }
@@ -97,11 +113,15 @@ pub struct Chapter {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Image {
+    /// The id references and [Archive::image] name it by.
     pub id: i32,
+    /// Its name in the project.
     pub name: String,
+    /// Its file's extension, such as `png`.
     pub extension: String,
     /// The file's media type; `application/octet-stream` when Hammer does not know the extension.
     pub mime_type: String,
+    /// The file's bytes, base64 in the JSON; a request where it isn't fails to read as a whole.
     #[serde(with = "crate::base64::bytes")]
     pub content: Vec<u8>,
 }
@@ -117,7 +137,7 @@ pub fn prose_image_id(block: &Value) -> Option<i32> {
 
 /// The layout of a prose `image` block, `{"type": "image", "id": 5, "name": "Map", "width": 50, "align":
 /// "left"}`: Hammer writes `width`, 1 to 100 percent of the text width, and `align`, `left` or `right`,
-/// each only when the author set one, so either can be missing. A missing key, a value out of range,
+/// each only when the user set one, so either can be missing. A missing key, a value out of range,
 /// and any other block give the default, 70% of the text width and centred.
 pub fn prose_image_layout(block: &Value) -> Layout {
     let is_image = block.get("type").and_then(Value::as_str) == Some("image");
@@ -135,7 +155,8 @@ pub fn prose_image_layout(block: &Value) -> Layout {
 ///
 /// A path is relative, with `/` between its segments: not empty, not starting with `/`, no `\`, no
 /// empty segment (so no `//` or trailing `/`), no `.` or `..` segment, and not a path already added.
-/// Adding a file with any other path fails, naming it, as Hammer would refuse the reply.
+/// Adding a file with any other path fails, naming it, as Hammer would refuse the reply. Each method that
+/// adds one returns the archive, so calls chain after `?`.
 #[derive(Default)]
 pub struct Archive {
     files: Vec<File>,
@@ -204,7 +225,7 @@ impl Archive {
         self.add(File { path: path.into(), text: None, content: None, image: Some(image.id()) })
     }
 
-    /// The `export` export's reply; fails when no file was added.
+    /// The `export` export's reply, to return from [crate::run]'s body; fails when no file was added.
     pub fn to_json(&self) -> crate::Result<String> {
         if self.files.is_empty() {
             return Err("An archive needs at least one file".into());

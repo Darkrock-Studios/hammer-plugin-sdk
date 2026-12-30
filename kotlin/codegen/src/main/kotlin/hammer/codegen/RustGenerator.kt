@@ -2,6 +2,29 @@ package hammer.codegen
 
 import java.io.File
 
+private val MODULE_DOC = """
+	|
+	|Modules follow the operations' names: `scene.meta.write` is `ops::scene::meta::write`. Required inputs are
+	|parameters, text as `&str` and lists as slices. Optional ones come last, in an `...Options` struct. A name
+	|that is a Rust keyword takes `r#`: `r#type`, `ops::scene::r#move`.
+	|
+	|```ignore
+	|let scene = ops::scene::read(&project, 12)?;
+	|let options = ops::entry::EntryListOptions { r#type: Some(EntryKind::Person), ..Default::default() };
+	|let people = ops::entry::list(&project, options)?.entries;
+	|```
+	|
+	|Every output struct has `Default` and fills in a field Hammer leaves out. An enum value this kit doesn't
+	|know, from a later Hammer, reads as `Unknown`, which Hammer rejects as an input.
+	|
+	|Binary content is `&[u8]` as an input and `Vec<u8>` in an output, carried as base64. `image::bytes`,
+	|`image::add::bytes`, and `image::replace::bytes` carry it raw instead, a third smaller, through
+	|[`crate::call_bytes`] and [`crate::call_with_bytes`]. They need Hammer 4.1. On an older one, `image::bytes`
+	|fails as NotFound and the other two as InvalidInput, so a plugin that also runs there checks
+	|`ops::ops::list()`, and falls back to `image::get`, `image::add`, or `image::replace`.
+	|[`OperationDescriptor::bytes`] says which side of an operation carries bytes.
+""".trimMargin()
+
 /**
  * Writes the Rust kit's `ops` module: a struct or enum for each type, and a function for each operation in a
  * module per name segment (`scene.meta.read` is `ops::scene::meta::read`). Required inputs are parameters;
@@ -14,6 +37,7 @@ class RustGenerator(private val api: Api) {
 		out.clear()
 		line("//! Hammer's operations, typed. Each function runs one operation, as [`crate::call`] would. A plugin may")
 		line("//! call only those its manifest's `[permissions]` ask for: each function's documentation names what it needs.")
+		MODULE_DOC.lines().forEach { line("//! $it".trimEnd()) }
 		line("//!")
 		line("//! Generated from api/operations.json by kotlin/codegen: regenerate rather than edit.")
 		line("#![allow(clippy::all, unused_imports)]")
@@ -56,7 +80,7 @@ class RustGenerator(private val api: Api) {
 		val optional = op.params.filterNot { it.required }
 		val options = pascalCase(op.name) + "Options"
 		if (optional.isNotEmpty()) {
-			doc(indent, "The optional inputs of [`${ident(snakeCase(op.segments.last()))}`]; leave any out with `..Default::default()`.")
+			doc(indent, "The optional inputs of [`fn@${ident(snakeCase(op.segments.last()))}`]; leave any out with `..Default::default()`.")
 			struct(options, optional, derives = "Debug, Clone, Default, PartialEq, Serialize", indent = indent)
 			line()
 		}
