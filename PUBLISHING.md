@@ -40,7 +40,7 @@ Hammer ships plugins in a release, so the kits started at 1.0.0; a new host API 
 version, and what a new Hammer adds to the API a new minor one.
 
 1. Set the version in `kotlin/versions.properties`, `rust/hammer/Cargo.toml`, and `c/include/hammer.h`,
-   and merge to `main` with CI passing.
+   run `python3 tools/kit_api` to bring `api/kits` up to date, and merge to `main` with CI passing.
 2. Tag the commit `v<kitVersion>`, such as `v0.5.0`, and push the tag.
 3. `.github/workflows/release.yml` runs CI, checks that the tag matches the version, publishes the Kotlin
    kit and the Gradle plugin to Maven Central (released automatically, so they appear within the hour) and

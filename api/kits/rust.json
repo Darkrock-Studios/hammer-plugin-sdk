@@ -1,0 +1,2042 @@
+{
+ "format": 1,
+ "language": "rust",
+ "sections": [
+  {
+   "name": "hammer",
+   "doc": "Hammer's plugin kit for Rust: Hammer's imports, its operations as typed functions ([`ops`](#hammer::ops)), and types\nfor the JSON a plugin is given and returns. The crate is `hammer-plugin-kit` and its library is `hammer`,\nso code writes `use hammer::...`. It doesn't re-export serde or serde_json: a plugin that derives its\nown types or builds JSON depends on them itself.\n\nHammer calls a plugin's exports by name: `export`, `action`, `diagnose`, and `command`. A plugin has at\nmost one of each, so one with two actions tells them apart by [`action::Request::action`](#hammer::action::Request). Each is given\nJSON, which always includes `locale`, the UI's language tag, for replying in the user's language.\n[`export`](#hammer::export), [`action`](#hammer::action), and [`diagnose`](#hammer::diagnose) have types for theirs; for `command`, define a serde struct for its\ninput and read it with [`input_json`](#hammer::input_json). <https://developers.hammer.ink/reference> describes them all.\n\nAn export is a `#[unsafe(no_mangle)] pub extern \"C\" fn` returning `i32`, whose body is [`run`](#hammer::run):\n\n```rust\n#[unsafe(no_mangle)]\npub extern \"C\" fn action() -> i32 {\n    hammer::run(|| {\n        let request: Request = hammer::input_json()?;\n        Reply::message(format!(\"Hello, {}\", request.project)).to_json()\n    })\n}\n```\n\n# Features\n\n`getrandom`: a backend for getrandom 0.3, which has none for `wasm32-unknown-unknown`, for plugins whose\ncrates need random numbers. It reads WASI's `random_get`, the only WASI function Hammer offers for them,\nand fails with `getrandom::Error::UNSUPPORTED` when that does. getrandom uses it only when the plugin\nworkspace's `.cargo/config.toml` says so:\n\n```toml\n[target.wasm32-unknown-unknown]\nrustflags = ['--cfg', 'getrandom_backend=\"custom\"']\n```",
+   "items": [
+    {
+     "id": "hammer::markdown_text",
+     "kind": "function",
+     "signature": "pub fn markdown_text(text: &str) -> String",
+     "since": "1.1.0",
+     "doc": "`text` as it should read in Markdown, such as a name or a message on an action's page, with what would\nformat it escaped: ``\\ * _ ` [ ] < > # | ~ =`` anywhere, and at the start of a line, after any spaces\nor tabs, a `-` or `+`, or the `.` or `)` after a number, which would start a list. So `*Interlude*`\ndoesn't turn italic, and `1. Rain` becomes `1\\. Rain`. The Kotlin kit's `markdownText` and the C kit's\n`hammer_put_markdown_text` escape the same way.\n\n```rust\nlet list: String = names.iter().map(|name| format!(\"- {}\\n\", hammer::markdown_text(name))).collect();\n```"
+    },
+    {
+     "id": "hammer::API_VERSION",
+     "kind": "constant",
+     "signature": "pub const API_VERSION: u32 = 1;",
+     "since": "1.0.0",
+     "doc": "The host API version this kit targets; the manifest's `api` must match."
+    },
+    {
+     "id": "hammer::CACHE_MAX_KEY",
+     "kind": "constant",
+     "signature": "pub const CACHE_MAX_KEY: usize = 1024;",
+     "since": "1.0.0",
+     "doc": "The longest key [`cache_get`](#hammer::cache_get) and [`cache_set`](#hammer::cache_set) take, in bytes."
+    },
+    {
+     "id": "hammer::CACHE_MAX_VALUE",
+     "kind": "constant",
+     "signature": "pub const CACHE_MAX_VALUE: usize = 1024 * 1024;",
+     "since": "1.0.0",
+     "doc": "The largest value [`cache_set`](#hammer::cache_set) takes, in bytes: 1 MiB."
+    },
+    {
+     "id": "hammer::Error",
+     "kind": "type_alias",
+     "signature": "pub type Error = Box<dyn std::error::Error>;",
+     "since": "1.0.0",
+     "doc": "A failure to report to the user. `?` converts any error into one, and `.into()` a message.\n\n```rust\nlet request = hammer::input_json::<Request>().map_err(|_| \"No project to report on\")?;\n```"
+    },
+    {
+     "id": "hammer::Result",
+     "kind": "type_alias",
+     "signature": "pub type Result<T> = std::result::Result<T, Error>;",
+     "since": "1.0.0",
+     "doc": "What an export's body and most of the kit's functions return."
+    },
+    {
+     "id": "hammer::run",
+     "kind": "function",
+     "signature": "pub fn run<O: AsRef<[u8]>>(body: impl FnOnce() -> Result<O>) -> i32",
+     "since": "1.0.0",
+     "doc": "Runs an export's body, and returns what the export should. On Ok, the body's output, such as a `String`\nor `Vec<u8>`, is the call's, and this returns 0; on Err, the user sees the error's message, and this\nreturns 1. A panic traps, but the user sees its message too: the first `run` installs a panic hook for\nthat, replacing any other."
+    },
+    {
+     "id": "hammer::input",
+     "kind": "function",
+     "signature": "pub fn input() -> Vec<u8>",
+     "since": "1.0.0",
+     "doc": "The call's input, as raw bytes."
+    },
+    {
+     "id": "hammer::input_json",
+     "kind": "function",
+     "signature": "pub fn input_json<T: DeserializeOwned>() -> Result<T>",
+     "since": "1.0.0",
+     "doc": "The call's input, JSON, read into a `T`; Err when it isn't one."
+    },
+    {
+     "id": "hammer::call",
+     "kind": "function",
+     "signature": "pub fn call<T: DeserializeOwned>(operation: &str, input: &impl Serialize) -> Result<T>",
+     "since": "1.0.0",
+     "doc": "Runs a Hammer operation the manifest's `[permissions] operations` asks for, such as\n`call::<Tree>(\"scene.tree\", &json!({\"project\": name}))`, and reads its output into a `T`: `()` or an\n`Option` for one that returns nothing, since a null output is a success. Prefer the typed functions in\n[`ops`](#hammer::ops), and this for an output type of your own.\n\nA failure's message is `<kind>: <message>`, its kind NotFound, InvalidInput, PermissionDenied,\nUnauthorized (the sync server wants a new sign-in), Busy (such as a project that is syncing: try again\nshortly), or Failed."
+    },
+    {
+     "id": "hammer::call_bytes",
+     "kind": "function",
+     "signature": "pub fn call_bytes(operation: &str, input: &impl Serialize) -> Result<Vec<u8>>",
+     "since": "1.1.0",
+     "doc": "Runs an operation whose output is bytes, one whose descriptor in `ops.list` says `\"bytes\": \"output\"`\nsuch as `image.bytes`, and returns them. Hammer sends them raw after its reply instead of as base64.\nFailures are as [`call`](#hammer::call)'s, and `Failed: Hammer sent no bytes for <operation>` when none came.\n\nNeeds Hammer 4.1: check `ops.list` first in a plugin that also runs on an older one, which fails these\noperations as NotFound."
+    },
+    {
+     "id": "hammer::call_with_bytes",
+     "kind": "function",
+     "signature": "pub fn call_with_bytes<T: DeserializeOwned>(operation: &str, input: &impl Serialize, bytes: &[u8]) -> Result<T>",
+     "since": "1.1.0",
+     "doc": "Runs an operation that takes bytes, one whose descriptor in `ops.list` says `\"bytes\": \"input\"` such as\n`image.add.bytes`, and reads its output into a `T`: `input` leaves out `content`, and `bytes` go raw\nafter it instead of as base64. Failures are as [`call`](#hammer::call)'s.\n\nNeeds Hammer 4.1: check `ops.list` first in a plugin that also runs on an older one, which fails any\nrequest carrying bytes as InvalidInput."
+    },
+    {
+     "id": "hammer::cache_get",
+     "kind": "function",
+     "signature": "pub fn cache_get(key: &str) -> Option<Vec<u8>>",
+     "since": "1.0.0",
+     "doc": "The value cached under `key`, or None when there is none or the key is over [`CACHE_MAX_KEY`](#hammer::CACHE_MAX_KEY).\n\nEach plugin has its own cache, which Hammer keeps between calls and runs. Hammer may drop any value at\nany time, and clears them all when the plugin is installed again or uninstalled. A call still running on\nthe old version during an install may write after the clear, so put a version in keys whose values'\nformat may change."
+    },
+    {
+     "id": "hammer::cache_set",
+     "kind": "function",
+     "signature": "pub fn cache_set(key: &str, value: &[u8]) -> bool",
+     "since": "1.0.0",
+     "doc": "Caches `value` under `key`, for [`cache_get`](#hammer::cache_get); an empty value removes it. False, storing nothing, when the\nkey is over [`CACHE_MAX_KEY`](#hammer::CACHE_MAX_KEY) or the value over [`CACHE_MAX_VALUE`](#hammer::CACHE_MAX_VALUE)."
+    },
+    {
+     "id": "hammer::resource",
+     "kind": "function",
+     "signature": "pub fn resource(name: &str) -> Option<Vec<u8>>",
+     "since": "1.0.0",
+     "doc": "Reads a file from the package's `resources/` by its path there, such as `words/en.txt`: None when\nthe package has none by that name, or it is empty. Hammer reads it from the package on every call,\nso keep one you use often."
+    },
+    {
+     "id": "hammer::progress",
+     "kind": "function",
+     "signature": "pub fn progress(fraction: Option<f64>, message: Option<&str>)",
+     "since": "1.0.0",
+     "doc": "Reports how far an action has got: `fraction` from 0 to 1 when known, clamped to that, and a line saying\nwhat it is doing. Hammer shows it while the action runs. When the user has stopped the run, the call\ndoes not return: the action ends there."
+    },
+    {
+     "id": "hammer::char_byte_offsets",
+     "kind": "function",
+     "signature": "pub fn char_byte_offsets(text: &str) -> Vec<usize>",
+     "since": "1.0.0",
+     "doc": "The UTF-8 byte offset of each character of `text`, plus one for its end, so a range counted in\ncharacters becomes the byte range Hammer expects: characters `start..end` are the bytes\n`offsets[start]..offsets[end]`."
+    },
+    {
+     "id": "hammer::Word",
+     "kind": "struct",
+     "signature": "pub struct Word<'a> {\n    pub text: &'a str,\n    pub start: usize,\n    pub end: usize,\n}",
+     "since": "1.0.0",
+     "doc": "A word [`words`](#hammer::words) found, with the offsets a [`diagnose::Diagnostic`](#hammer::diagnose::Diagnostic) takes.",
+     "members": [
+      {
+       "name": "text",
+       "since": "1.0.0",
+       "doc": "The word itself."
+      },
+      {
+       "name": "start",
+       "since": "1.0.0",
+       "doc": "The UTF-8 byte offset in the text where it starts."
+      },
+      {
+       "name": "end",
+       "since": "1.0.0",
+       "doc": "The byte offset just after it."
+      }
+     ]
+    },
+    {
+     "id": "hammer::words",
+     "kind": "function",
+     "signature": "pub fn words(text: &str) -> impl Iterator<Item = Word<'_>>",
+     "since": "1.0.0",
+     "doc": "The words in `text`, in order. A word is a run of letters, with any combining marks on them, so\naccents, Indic vowel signs, and Arabic vowel marks stay in their word. An apostrophe (`'` or `’`), the\nCatalan middle dot, Hebrew's geresh and gershayim, ZWNJ, ZWJ, or a soft hyphen between two letters\nstays inside too, so \"don't\", \"l'arbre\", and \"col·lecció\" are one word each. Digits, hyphens, and\neverything else end a word.\n\nChinese and Japanese put no spaces between words, so each of their characters (Han, kana, and\nBopomofo) is a word of its own. Thai, Lao, Khmer, and Burmese don't either, but there each run of\nletters is one word.\n\nLetters come from a table of Unicode 17, the same one the Kotlin kit's `words` and the C kit's\n`hammer_words` use, so all three split text the same way.\n\n```rust\nfor word in hammer::words(text).filter(|it| it.text.eq_ignore_ascii_case(\"very\")) {\n    // word.start..word.end is the range a Diagnostic takes\n}\n```"
+    }
+   ]
+  },
+  {
+   "name": "hammer::action",
+   "doc": "The `action` export: an item on the menus of the screens in the manifest entry's `places`. Hammer\nasks for any `[[actions.field]]`s first, then calls it, and every call returns a [`Reply`](#hammer::action::Reply) as JSON.\nA reply with a [`Page`](#hammer::action::Page) shows it in the action's dialog; pressing one of the page's buttons calls the\naction again with the button's id, the page's values as [`Request::input`](#hammer::action::Request::input), and the page's `state`.\nA reply with `errors` keeps the user on the page they were on, one with `open` ends the action and\ngoes to an item, and one with none of these ends the action or, after a change call, leaves the page as\nit was. A `message` is shown briefly either way.\n\nA field with [`Field::on_change()`](#hammer::action::Field::on_change) calls the action when the user changes it, rather than at a button.\n\n```rust\nlet page = Page {\n    title: Some(\"Who?\".into()),\n    fields: vec![Field::text(\"name\", \"Name\").required()],\n    buttons: vec![Button::new(\"back\", \"Back\").skip_checks(), Button::new(\"next\", \"Next\").primary()],\n    ..Page::default()\n}\n.with_state(&Step { step: 2 })?;\nReply::page(page).to_json()\n```",
+   "items": [
+    {
+     "id": "hammer::action::Request",
+     "kind": "struct",
+     "signature": "pub struct Request {\n    pub action: String,\n    pub project: String,\n    pub settings: Map<String, Value>,\n    pub input: Map<String, Value>,\n    pub context: Context,\n    pub button: Option<String>,\n    pub changed: Option<String>,\n    pub state: Option<Value>,\n    pub resumed: bool,\n    pub locale: Option<String>,\n}",
+     "since": "1.0.0",
+     "doc": "What the `action` export is given: read it with [`input_json`](#hammer::input_json).",
+     "members": [
+      {
+       "name": "action",
+       "since": "1.0.0",
+       "doc": "Which of the manifest's `[[actions]]` to run."
+      },
+      {
+       "name": "project",
+       "since": "1.0.0",
+       "doc": "The project's name."
+      },
+      {
+       "name": "settings",
+       "since": "1.0.0",
+       "doc": "The plugin's declared settings, every key present."
+      },
+      {
+       "name": "input",
+       "since": "1.0.0",
+       "doc": "A value for each field of the page the user was on; on the first call, the action's\n`[[actions.field]]`s. [`Request::input()`](#hammer::action::Request::input) reads it into a type."
+      },
+      {
+       "name": "context",
+       "since": "1.0.0",
+       "doc": "Where the action was run from."
+      },
+      {
+       "name": "button",
+       "since": "1.0.0",
+       "doc": "The id of the button pressed; none on the first call, which opens the action or runs the\nmanifest's fields, and on a change call."
+      },
+      {
+       "name": "changed",
+       "since": "1.0.0",
+       "doc": "The key of the [`Field::on_change()`](#hammer::action::Field::on_change) field whose change made this call; none for any other. Needs\nHammer 4.1."
+      },
+      {
+       "name": "state",
+       "since": "1.0.0",
+       "doc": "The last page's `state`, as it was written; none on the first call. [`Request::state()`](#hammer::action::Request::state) reads it into\na type."
+      },
+      {
+       "name": "resumed",
+       "since": "1.0.0",
+       "doc": "Set on the first call after Hammer restored a run the user had left."
+      },
+      {
+       "name": "locale",
+       "since": "1.0.0",
+       "doc": "The UI's BCP 47 tag, for replying in the user's language; not the project's language."
+      }
+     ]
+    },
+    {
+     "id": "hammer::action::Request::input",
+     "kind": "function",
+     "signature": "pub fn input<T: DeserializeOwned>(&self) -> crate::Result<T>",
+     "since": "1.0.0",
+     "doc": "The input read into a `T`, with a field per field of the page."
+    },
+    {
+     "id": "hammer::action::Request::state",
+     "kind": "function",
+     "signature": "pub fn state<T: DeserializeOwned>(&self) -> Option<T>",
+     "since": "1.0.0",
+     "doc": "The state read into a `T`: none when there is none, or it is not a `T`."
+    },
+    {
+     "id": "hammer::action::Context",
+     "kind": "struct",
+     "signature": "pub struct Context {\n    pub place: String,\n    pub id: Option<i64>,\n}",
+     "since": "1.0.0",
+     "doc": "The screen an action was run from, and the item it shows. The default, for a request without one, is\n`project` with no id.",
+     "members": [
+      {
+       "name": "place",
+       "since": "1.0.0",
+       "doc": "`project`, `scene`, `note`, `entry`, or `event`."
+      },
+      {
+       "name": "id",
+       "since": "1.0.0",
+       "doc": "The id of the item the screen shows; none on Project Home."
+      }
+     ]
+    },
+    {
+     "id": "hammer::action::Reply",
+     "kind": "struct",
+     "signature": "pub struct Reply {\n    pub page: Option<Page>,\n    pub message: Option<String>,\n    pub errors: BTreeMap<String, String>,\n    pub open: Option<Open>,\n}",
+     "since": "1.0.0",
+     "doc": "What an `action` export returns, as [`Reply::to_json`](#hammer::action::Reply::to_json). Every part is optional; the default ends the\naction without a word or, after a change call, leaves the page as it was. Each constructor sets one\npart; struct update syntax combines them:\n\n```rust\nReply { message: Some(\"Added\".into()), ..Reply::open(Open::new(\"entry\", Some(12))) }\n```",
+     "members": [
+      {
+       "name": "page",
+       "since": "1.0.0",
+       "doc": "A page to show in the action's dialog."
+      },
+      {
+       "name": "message",
+       "since": "1.0.0",
+       "doc": "Shown briefly, whatever else the reply does."
+      },
+      {
+       "name": "errors",
+       "since": "1.0.0",
+       "doc": "Messages by field key, shown under each field, keeping the user on the page they were on with\nwhat they entered; a key of `\"\"`, or one that is no field's, is shown for the whole page."
+      },
+      {
+       "name": "open",
+       "since": "1.0.0",
+       "doc": "An item to go to, ending the action."
+      }
+     ]
+    },
+    {
+     "id": "hammer::action::Reply::message",
+     "kind": "function",
+     "signature": "pub fn message(message: impl Into<String>) -> Reply",
+     "since": "1.0.0",
+     "doc": "Ends the action or, after a change call, leaves the page as it was, showing `message` briefly."
+    },
+    {
+     "id": "hammer::action::Reply::document",
+     "kind": "function",
+     "signature": "pub fn document(markdown: impl Into<String>) -> Reply",
+     "since": "1.0.0",
+     "doc": "Shows `markdown` alone, a report the user can copy or save as a note."
+    },
+    {
+     "id": "hammer::action::Reply::page",
+     "kind": "function",
+     "signature": "pub fn page(page: Page) -> Reply",
+     "since": "1.0.0",
+     "doc": "Shows `page` in the action's dialog."
+    },
+    {
+     "id": "hammer::action::Reply::error",
+     "kind": "function",
+     "signature": "pub fn error(key: impl Into<String>, message: impl Into<String>) -> Reply",
+     "since": "1.0.0",
+     "doc": "Keeps the user on the page, showing `message` under the field `key`, or for the whole page when\n`key` is `\"\"`."
+    },
+    {
+     "id": "hammer::action::Reply::open",
+     "kind": "function",
+     "signature": "pub fn open(open: Open) -> Reply",
+     "since": "1.0.0",
+     "doc": "Ends the action and goes to an item."
+    },
+    {
+     "id": "hammer::action::Reply::to_json",
+     "kind": "function",
+     "signature": "pub fn to_json(&self) -> crate::Result<String>",
+     "since": "1.0.0",
+     "doc": "What the `action` export returns for this reply, from [`run`](#hammer::run)'s body."
+    },
+    {
+     "id": "hammer::action::Page",
+     "kind": "struct",
+     "signature": "pub struct Page {\n    pub title: Option<String>,\n    pub markdown: Option<String>,\n    pub fields: Vec<Field>,\n    pub buttons: Vec<Button>,\n    pub state: Option<Value>,\n}",
+     "since": "1.0.0",
+     "doc": "What the action's dialog shows. Every part is optional.",
+     "members": [
+      {
+       "name": "title",
+       "since": "1.0.0",
+       "doc": "The page's title."
+      },
+      {
+       "name": "markdown",
+       "since": "1.0.0",
+       "doc": "Markdown shown on the page."
+      },
+      {
+       "name": "fields",
+       "since": "1.0.0",
+       "doc": "The fields to fill in, in order."
+      },
+      {
+       "name": "buttons",
+       "since": "1.0.0",
+       "doc": "The buttons, each calling the action again."
+      },
+      {
+       "name": "state",
+       "since": "1.0.0",
+       "doc": "Handed back untouched as the next call's [`Request::state()`](#hammer::action::Request::state). Hammer never reads it, and fails a\ncall whose state is over 1 MiB as JSON."
+      }
+     ]
+    },
+    {
+     "id": "hammer::action::Page::with_state",
+     "kind": "function",
+     "signature": "pub fn with_state(mut self, state: &impl Serialize) -> crate::Result<Page>",
+     "since": "1.0.0",
+     "doc": "The page with `state` as its state, for [`Request::state()`](#hammer::action::Request::state) to read back."
+    },
+    {
+     "id": "hammer::action::Field",
+     "kind": "struct",
+     "signature": "pub struct Field {\n    pub key: String,\n    pub kind: FieldKind,\n    pub label: String,\n    pub hint: Option<String>,\n    pub required: bool,\n    pub default: Option<Value>,\n    pub min: Option<i64>,\n    pub max: Option<i64>,\n    pub options: Vec<Choice>,\n    pub format: TextFormat,\n    pub multiline: bool,\n    pub kinds: Vec<String>,\n    pub entry_types: Vec<String>,\n    pub tags: Vec<String>,\n    pub multiple: Option<bool>,\n    pub extensions: Vec<String>,\n    pub max_mib: Option<u32>,\n    pub markdown: Option<String>,\n    pub on_change: bool,\n}",
+     "since": "1.0.0",
+     "doc": "A field of a page, made by a constructor such as [`Field::text`](#hammer::action::Field::text) and the modifiers chained on it. Its\nvalue comes back in the next call's input under its key: a string for `text` and `choice`, a bool, an\ninteger, for `scenes` a list of scene ids (one id or null when [`Field::single`](#hammer::action::Field::single)), for `entity` an\n[`EntityRef`](#hammer::action::EntityRef) or null (a list of them when [`Field::multiple()`](#hammer::action::Field::multiple)), and for `file` a [`PickedFile`](#hammer::action::PickedFile) or null. A\n`markdown` field has none, and isn't in the input.\n\nHammer checks `required`, an `int`'s bounds, a `choice`'s options, that an `entity`'s picks exist and\nmatch its filters, and a `file`'s size and extension before calling, unless the button pressed skips\nthem or a change made the call. `file` and `markdown` fields and `on_change` need Hammer 4.1.",
+     "members": [
+      {
+       "name": "key",
+       "since": "1.0.0",
+       "doc": "What its value goes by in the input, and its message in [`Reply::errors`](#hammer::action::Reply)."
+      },
+      {
+       "name": "kind",
+       "since": "1.0.0",
+       "doc": "What kind of field it is, `type` in the JSON."
+      },
+      {
+       "name": "label",
+       "since": "1.0.0",
+       "doc": "The name shown for it. Empty for a `markdown` field, which has none and ignores it."
+      },
+      {
+       "name": "hint",
+       "since": "1.0.0",
+       "doc": "A line of help shown with it."
+      },
+      {
+       "name": "required",
+       "since": "1.0.0",
+       "doc": "Whether it must be filled in: for `text`, not blank; for `scenes`, not empty; for `entity` and `file`,\na pick. The other kinds ignore it."
+      },
+      {
+       "name": "default",
+       "since": "1.0.0",
+       "doc": "The initial value; none for the kind's own: false, `min` or 0, the first option, \"\", or none. A\n`file` has none."
+      },
+      {
+       "name": "min",
+       "since": "1.0.0",
+       "doc": "The least an `int` may be; none for no bound."
+      },
+      {
+       "name": "max",
+       "since": "1.0.0",
+       "doc": "The most an `int` may be; none for no bound."
+      },
+      {
+       "name": "options",
+       "since": "1.0.0",
+       "doc": "What a `choice` offers."
+      },
+      {
+       "name": "format",
+       "since": "1.0.0",
+       "doc": "What edits a `text`."
+      },
+      {
+       "name": "multiline",
+       "since": "1.0.0",
+       "doc": "Whether a plain `text` has several lines."
+      },
+      {
+       "name": "kinds",
+       "since": "1.0.0",
+       "doc": "An `entity`'s kinds of item: `scene`, `note`, `entry`, or `event`; all four when empty."
+      },
+      {
+       "name": "entry_types",
+       "since": "1.0.0",
+       "doc": "An `entity`'s types of entry: `person`, `place`, `thing`, `event`, or `idea`; any when empty."
+      },
+      {
+       "name": "tags",
+       "since": "1.0.0",
+       "doc": "An `entity`'s tags: an item needs one of them; any item when empty."
+      },
+      {
+       "name": "multiple",
+       "since": "1.0.0",
+       "doc": "Whether the value is a list; none for the kind's own, a list for `scenes` and one item for\n`entity`."
+      },
+      {
+       "name": "extensions",
+       "since": "1.1.0",
+       "doc": "A `file`'s extensions, each 1 to 16 lowercase letters and digits, without the dot, such as `zip`; any\nfile when empty."
+      },
+      {
+       "name": "max_mib",
+       "since": "1.1.0",
+       "doc": "The largest file a `file` field takes, in MiB, from 1 to [`FILE_MAX_MIB`](#hammer::action::FILE_MAX_MIB); none for\n[`FILE_DEFAULT_MIB`](#hammer::action::FILE_DEFAULT_MIB)."
+      },
+      {
+       "name": "markdown",
+       "since": "1.1.0",
+       "doc": "A `markdown` field's text."
+      },
+      {
+       "name": "on_change",
+       "since": "1.1.0",
+       "doc": "Whether a change calls the action, as [`Field::on_change()`](#hammer::action::Field::on_change) describes; only for a `bool`, `choice`,\n`scenes`, or `entity`. Needs Hammer 4.1."
+      }
+     ]
+    },
+    {
+     "id": "hammer::action::Field::text",
+     "kind": "function",
+     "signature": "pub fn text(key: impl Into<String>, label: impl Into<String>) -> Field",
+     "since": "1.0.0",
+     "doc": "A text field, plain unless given a [`Field::format()`](#hammer::action::Field::format)."
+    },
+    {
+     "id": "hammer::action::Field::bool",
+     "kind": "function",
+     "signature": "pub fn bool(key: impl Into<String>, label: impl Into<String>) -> Field",
+     "since": "1.0.0",
+     "doc": "A yes-or-no field, whose value is a bool."
+    },
+    {
+     "id": "hammer::action::Field::int",
+     "kind": "function",
+     "signature": "pub fn int(key: impl Into<String>, label: impl Into<String>, min: Option<i64>, max: Option<i64>) -> Field",
+     "since": "1.0.0",
+     "doc": "A whole number, from `min` to `max` where they are set."
+    },
+    {
+     "id": "hammer::action::Field::choice",
+     "kind": "function",
+     "signature": "pub fn choice(key: impl Into<String>, label: impl Into<String>, options: Vec<Choice>) -> Field",
+     "since": "1.0.0",
+     "doc": "A choice of `options`, at least one. Its value is the chosen one's [`Choice::value`](#hammer::action::Choice)."
+    },
+    {
+     "id": "hammer::action::Field::scenes",
+     "kind": "function",
+     "signature": "pub fn scenes(key: impl Into<String>, label: impl Into<String>) -> Field",
+     "since": "1.0.0",
+     "doc": "Scenes picked from the project's tree: a list, or one with [`Field::single`](#hammer::action::Field::single)."
+    },
+    {
+     "id": "hammer::action::Field::entity",
+     "kind": "function",
+     "signature": "pub fn entity(key: impl Into<String>, label: impl Into<String>) -> Field",
+     "since": "1.0.0",
+     "doc": "An item of the project picked by name: one [`EntityRef`](#hammer::action::EntityRef) or null, or a list with\n[`Field::multiple()`](#hammer::action::Field::multiple). [`Field::kinds()`](#hammer::action::Field::kinds), [`Field::entry_types()`](#hammer::action::Field::entry_types), and [`Field::tags()`](#hammer::action::Field::tags) narrow what\nthe picker offers. Hammer shows a default that is gone or does not match as empty."
+    },
+    {
+     "id": "hammer::action::Field::file",
+     "kind": "function",
+     "signature": "pub fn file(key: impl Into<String>, label: impl Into<String>) -> Field",
+     "since": "1.1.0",
+     "doc": "One file the user picks from their device: a [`PickedFile`](#hammer::action::PickedFile), whose bytes [`PickedFile::read`](#hammer::action::PickedFile::read) gets, or null\nuntil one is picked. It has no default. [`Field::extensions()`](#hammer::action::Field::extensions) and [`Field::max_mib()`](#hammer::action::Field::max_mib) narrow what it\ntakes. Hammer refuses a file too large or of another extension when it is picked, saying why under the\nfield. It also refuses one too large to read on the device, about 16 MiB on a typical Android phone, so\nkeep the default for a plugin meant for phones.\n\nNeeds Hammer 4.1: an older one refuses to install a plugin whose manifest has a file field, and fails\nto show a page with one."
+    },
+    {
+     "id": "hammer::action::Field::markdown",
+     "kind": "function",
+     "signature": "pub fn markdown(key: impl Into<String>, markdown: impl Into<String>) -> Field",
+     "since": "1.1.0",
+     "doc": "Markdown shown among the fields, such as a heading for those after it. It takes no input, so it has no\nvalue and no label.\n\nNeeds Hammer 4.1: an older one refuses to install a plugin whose manifest has a markdown field, and\nfails to show a page with one."
+    },
+    {
+     "id": "hammer::action::Field::on_change",
+     "kind": "function",
+     "signature": "pub fn on_change(mut self) -> Field",
+     "since": "1.1.0",
+     "doc": "Calls the action when the user changes the value, with [`Request::changed`](#hammer::action::Request) set to the field's key, no\nbutton, the page's values as they stand, and its state. Only for a `bool`, `choice`, `scenes`, or\n`entity` field; Hammer refuses it on any other. A field of several picks calls once, when its picker\ncloses.\n\nHammer checks nothing first, and the page takes no edits until the reply. A page in reply takes this\none's place starting from its own defaults, so pass back what was entered; a reply with no page, errors,\nor item to open leaves the page as it was. Needs Hammer 4.1; an older one ignores it.\n\n```rust\nlet fields = vec![\n    Field::markdown(\"grammar\", \"### Grammar\"),\n    Field::choice(\"pos\", \"Part of speech\", parts).on_change(),\n];\n```"
+    },
+    {
+     "id": "hammer::action::Field::hint",
+     "kind": "function",
+     "signature": "pub fn hint(mut self, hint: impl Into<String>) -> Field",
+     "since": "1.0.0",
+     "doc": "A line of help shown with the field."
+    },
+    {
+     "id": "hammer::action::Field::required",
+     "kind": "function",
+     "signature": "pub fn required(mut self) -> Field",
+     "since": "1.0.0",
+     "doc": "Makes the field one that must be filled in, as [`Field::required`](#hammer::action::Field) says for each kind."
+    },
+    {
+     "id": "hammer::action::Field::default",
+     "kind": "function",
+     "signature": "pub fn default(mut self, value: impl Into<Value>) -> Field",
+     "since": "1.0.0",
+     "doc": "The initial value, such as `\"elvish\"`, `8`, `true`, `vec![3, 4]`, or an [`EntityRef`](#hammer::action::EntityRef) (a `Vec` of\nthem for an entity with [`Field::multiple()`](#hammer::action::Field::multiple)). [`Field::default`](#hammer::action::Field) says what each kind has without\none."
+    },
+    {
+     "id": "hammer::action::Field::format",
+     "kind": "function",
+     "signature": "pub fn format(mut self, format: TextFormat) -> Field",
+     "since": "1.0.0",
+     "doc": "What edits a `text` field."
+    },
+    {
+     "id": "hammer::action::Field::multiline",
+     "kind": "function",
+     "signature": "pub fn multiline(mut self) -> Field",
+     "since": "1.0.0",
+     "doc": "Makes a plain text field one of several lines."
+    },
+    {
+     "id": "hammer::action::Field::single",
+     "kind": "function",
+     "signature": "pub fn single(mut self) -> Field",
+     "since": "1.0.0",
+     "doc": "Scenes as one scene, or null, instead of a list. On an entity, undoes [`Field::multiple()`](#hammer::action::Field::multiple)."
+    },
+    {
+     "id": "hammer::action::Field::multiple",
+     "kind": "function",
+     "signature": "pub fn multiple(mut self) -> Field",
+     "since": "1.0.0",
+     "doc": "An entity as a list of items instead of one. On scenes, undoes [`Field::single`](#hammer::action::Field::single). A file field takes one\nfile whatever it says."
+    },
+    {
+     "id": "hammer::action::Field::kinds",
+     "kind": "function",
+     "signature": "pub fn kinds(mut self, kinds: &[&str]) -> Field",
+     "since": "1.0.0",
+     "doc": "The kinds of item an entity picks: `scene`, `note`, `entry`, or `event`; all four when not set."
+    },
+    {
+     "id": "hammer::action::Field::entry_types",
+     "kind": "function",
+     "signature": "pub fn entry_types(mut self, types: &[&str]) -> Field",
+     "since": "1.0.0",
+     "doc": "The types of entry an entity picks, with `entry` among its kinds: `person`, `place`, `thing`,\n`event`, or `idea`; any when not set."
+    },
+    {
+     "id": "hammer::action::Field::tags",
+     "kind": "function",
+     "signature": "pub fn tags(mut self, tags: &[&str]) -> Field",
+     "since": "1.0.0",
+     "doc": "Tags an entity's item needs one of; any item when not set."
+    },
+    {
+     "id": "hammer::action::Field::extensions",
+     "kind": "function",
+     "signature": "pub fn extensions(mut self, extensions: &[&str]) -> Field",
+     "since": "1.1.0",
+     "doc": "The extensions a file may have, each 1 to 16 lowercase letters and digits, without the dot, such as\n`zip`; any file when not set."
+    },
+    {
+     "id": "hammer::action::Field::max_mib",
+     "kind": "function",
+     "signature": "pub fn max_mib(mut self, mib: u32) -> Field",
+     "since": "1.1.0",
+     "doc": "The largest file taken, in MiB, from 1 to [`FILE_MAX_MIB`](#hammer::action::FILE_MAX_MIB); [`FILE_DEFAULT_MIB`](#hammer::action::FILE_DEFAULT_MIB) when not set."
+    },
+    {
+     "id": "hammer::action::FILE_DEFAULT_MIB",
+     "kind": "constant",
+     "signature": "pub const FILE_DEFAULT_MIB: u32 = 8;",
+     "since": "1.1.0",
+     "doc": "The largest file a `file` field takes when it does not say, in MiB."
+    },
+    {
+     "id": "hammer::action::FILE_MAX_MIB",
+     "kind": "constant",
+     "signature": "pub const FILE_MAX_MIB: u32 = 32;",
+     "since": "1.1.0",
+     "doc": "The most a `file` field's `max_mib` may be."
+    },
+    {
+     "id": "hammer::action::FieldKind",
+     "kind": "enum",
+     "signature": "pub enum FieldKind {\n    Text,\n    Bool,\n    Int,\n    Choice,\n    Scenes,\n    Entity,\n    File,\n    Markdown,\n}",
+     "since": "1.0.0",
+     "doc": "A field's type, lowercase in the JSON. [`Field`](#hammer::action::Field)'s constructors set it.",
+     "members": [
+      {
+       "name": "Text",
+       "since": "1.0.0",
+       "doc": "[`Field::text`](#hammer::action::Field::text)'s."
+      },
+      {
+       "name": "Bool",
+       "since": "1.0.0",
+       "doc": "[`Field::bool`](#hammer::action::Field::bool)'s."
+      },
+      {
+       "name": "Int",
+       "since": "1.0.0",
+       "doc": "[`Field::int`](#hammer::action::Field::int)'s."
+      },
+      {
+       "name": "Choice",
+       "since": "1.0.0",
+       "doc": "[`Field::choice`](#hammer::action::Field::choice)'s."
+      },
+      {
+       "name": "Scenes",
+       "since": "1.0.0",
+       "doc": "[`Field::scenes`](#hammer::action::Field::scenes)'s."
+      },
+      {
+       "name": "Entity",
+       "since": "1.0.0",
+       "doc": "[`Field::entity`](#hammer::action::Field::entity)'s."
+      },
+      {
+       "name": "File",
+       "since": "1.1.0",
+       "doc": "[`Field::file`](#hammer::action::Field::file)'s. Needs Hammer 4.1."
+      },
+      {
+       "name": "Markdown",
+       "since": "1.1.0",
+       "doc": "[`Field::markdown()`](#hammer::action::Field::markdown)'s. Needs Hammer 4.1."
+      }
+     ]
+    },
+    {
+     "id": "hammer::action::TextFormat",
+     "kind": "enum",
+     "signature": "pub enum TextFormat {\n    #[default]\n    Plain,\n    Rich,\n    RichExtended,\n}",
+     "since": "1.0.0",
+     "doc": "What edits a `text` field: `plain`, `rich`, or `rich-extended` in the JSON. The value of the last two is\nmarkdown.",
+     "members": [
+      {
+       "name": "Plain",
+       "since": "1.0.0",
+       "doc": "An ordinary text field."
+      },
+      {
+       "name": "Rich",
+       "since": "1.0.0",
+       "doc": "The scene editor's, with its format bar."
+      },
+      {
+       "name": "RichExtended",
+       "since": "1.0.0",
+       "doc": "The scene editor's, with the extended format bar: highlight, task lists, and tables."
+      }
+     ]
+    },
+    {
+     "id": "hammer::action::Choice",
+     "kind": "struct",
+     "signature": "pub struct Choice {\n    pub value: String,\n    pub label: String,\n}",
+     "since": "1.0.0",
+     "doc": "One of a `choice` field's options.",
+     "members": [
+      {
+       "name": "value",
+       "since": "1.0.0",
+       "doc": "What comes back in the input."
+      },
+      {
+       "name": "label",
+       "since": "1.0.0",
+       "doc": "What the user sees."
+      }
+     ]
+    },
+    {
+     "id": "hammer::action::Choice::new",
+     "kind": "function",
+     "signature": "pub fn new(value: impl Into<String>, label: impl Into<String>) -> Choice",
+     "since": "1.0.0",
+     "doc": "An option shown as `label`, whose value is `value`."
+    },
+    {
+     "id": "hammer::action::PickedFile",
+     "kind": "struct",
+     "signature": "pub struct PickedFile {\n    pub key: String,\n    pub name: String,\n    pub extension: String,\n    pub size: u64,\n}",
+     "since": "1.1.0",
+     "doc": "A file the user picked in a `file` field, without its bytes, which [`PickedFile::read`](#hammer::action::PickedFile::read) gets. Read a field\nas `Option<PickedFile>`, or as `PickedFile` when it is required and Hammer checks the fields before every\ncall that reads it. A change call, or one from a button that skips the checks, can still have null:\n\n```rust\n#[derive(Deserialize)]\nstruct Upload {\n    book: PickedFile,\n}\n\nlet bytes = request.input::<Upload>()?.book.read()?;\n```",
+     "members": [
+      {
+       "name": "key",
+       "since": "1.1.0",
+       "doc": "The field's key."
+      },
+      {
+       "name": "name",
+       "since": "1.1.0",
+       "doc": "The file's name, without its directory."
+      },
+      {
+       "name": "extension",
+       "since": "1.1.0",
+       "doc": "What follows the last dot in the name, lowercase; `\"\"` when it has none."
+      },
+      {
+       "name": "size",
+       "since": "1.1.0",
+       "doc": "Its size in bytes, to check before reading it."
+      }
+     ]
+    },
+    {
+     "id": "hammer::action::PickedFile::new",
+     "kind": "function",
+     "signature": "pub fn new(key: impl Into<String>, name: impl Into<String>, size: u64) -> PickedFile",
+     "since": "1.1.0",
+     "doc": "A file as Hammer sends it, picked in the field `key`, its extension taken from `name`: for tests that\nfill a file field."
+    },
+    {
+     "id": "hammer::action::PickedFile::read",
+     "kind": "function",
+     "signature": "pub fn read(&self) -> crate::Result<Vec<u8>>",
+     "since": "1.1.0",
+     "doc": "The file's bytes, through Hammer's `action.file`. Only the action call given the file can read it, and\nany other gets NotFound: the next page, and a run restored with `keep`, start with file fields empty. So\nkeep what later pages need in their state or the cache. Needs no permission.\n\nThe bytes and what is made of them are in memory at once, so for large files raise the manifest's\n`[limits] memory` by about twice `max_mib`. Fails with Failed when the file doesn't fit in what Hammer\ncan pass the plugin on this device."
+    },
+    {
+     "id": "hammer::action::EntityRef",
+     "kind": "struct",
+     "signature": "pub struct EntityRef {\n    pub kind: String,\n    pub id: i64,\n}",
+     "since": "1.0.0",
+     "doc": "An item of the project, as an `entity` field's value or default. Read one field as `Option<EntityRef>` and\none with [`Field::multiple()`](#hammer::action::Field::multiple) as `Vec<EntityRef>`; `Open::new(&it.kind, Some(it.id))` goes to it.\n\n```rust\n#[derive(Deserialize)]\nstruct Picks {\n    who: Option<EntityRef>,\n    cast: Vec<EntityRef>,\n}\n\nlet picks: Picks = request.input()?;\n```",
+     "members": [
+      {
+       "name": "kind",
+       "since": "1.0.0",
+       "doc": "`scene`, `note`, `entry`, or `event`."
+      },
+      {
+       "name": "id",
+       "since": "1.0.0",
+       "doc": "The item's id."
+      }
+     ]
+    },
+    {
+     "id": "hammer::action::EntityRef::new",
+     "kind": "function",
+     "signature": "pub fn new(kind: impl Into<String>, id: i64) -> EntityRef",
+     "since": "1.0.0",
+     "doc": "The item `id` of `kind`."
+    },
+    {
+     "id": "hammer::action::Button",
+     "kind": "struct",
+     "signature": "pub struct Button {\n    pub id: String,\n    pub label: String,\n    pub primary: bool,\n    pub inline: bool,\n    pub validate: bool,\n}",
+     "since": "1.0.0",
+     "doc": "A button of a page. Pressing it calls the action again with its id as [`Request::button`](#hammer::action::Request).",
+     "members": [
+      {
+       "name": "id",
+       "since": "1.0.0",
+       "doc": "What [`Request::button`](#hammer::action::Request) is when it is pressed."
+      },
+      {
+       "name": "label",
+       "since": "1.0.0",
+       "doc": "What the button says."
+      },
+      {
+       "name": "primary",
+       "since": "1.0.0",
+       "doc": "Whether it is the page's main button."
+      },
+      {
+       "name": "inline",
+       "since": "1.0.0",
+       "doc": "Whether it sits under the markdown, for acting on something in it, instead of in the dialog's footer."
+      },
+      {
+       "name": "validate",
+       "since": "1.0.0",
+       "doc": "Whether Hammer checks the page's fields before calling."
+      }
+     ]
+    },
+    {
+     "id": "hammer::action::Button::new",
+     "kind": "function",
+     "signature": "pub fn new(id: impl Into<String>, label: impl Into<String>) -> Button",
+     "since": "1.0.0",
+     "doc": "A button in the footer, not the main one, that has Hammer check the fields first."
+    },
+    {
+     "id": "hammer::action::Button::primary",
+     "kind": "function",
+     "signature": "pub fn primary(mut self) -> Button",
+     "since": "1.0.0",
+     "doc": "Makes it the page's main button."
+    },
+    {
+     "id": "hammer::action::Button::inline",
+     "kind": "function",
+     "signature": "pub fn inline(mut self) -> Button",
+     "since": "1.0.0",
+     "doc": "Puts it under the markdown instead of in the footer."
+    },
+    {
+     "id": "hammer::action::Button::skip_checks",
+     "kind": "function",
+     "signature": "pub fn skip_checks(mut self) -> Button",
+     "since": "1.0.0",
+     "doc": "Calls the action without Hammer's checks of the fields, as Back or Cancel should."
+    },
+    {
+     "id": "hammer::action::Open",
+     "kind": "struct",
+     "signature": "pub struct Open {\n    pub place: String,\n    pub id: Option<i64>,\n}",
+     "since": "1.0.0",
+     "doc": "An item for Hammer to go to. An id that does not exist fails.",
+     "members": [
+      {
+       "name": "place",
+       "since": "1.0.0",
+       "doc": "`project`, `scene`, `note`, `entry`, or `event`."
+      },
+      {
+       "name": "id",
+       "since": "1.0.0",
+       "doc": "The item's id; none for `project`."
+      }
+     ]
+    },
+    {
+     "id": "hammer::action::Open::new",
+     "kind": "function",
+     "signature": "pub fn new(place: impl Into<String>, id: Option<i64>) -> Open",
+     "since": "1.0.0",
+     "doc": "The item `id` at `place`; none for `project`."
+    }
+   ]
+  },
+  {
+   "name": "hammer::base64",
+   "doc": "Binary content, such as an exported file or an image, which operations carry as base64 text, but for\nthose that carry raw bytes, such as `image.bytes`. The functions in [`ops`](#hammer::ops) convert it themselves;\nthis is for JSON a plugin builds or reads itself.",
+   "items": [
+    {
+     "id": "hammer::base64::encode",
+     "kind": "function",
+     "signature": "pub fn encode(bytes: &[u8]) -> String",
+     "since": "1.0.0",
+     "doc": "`bytes` as standard base64, with padding."
+    },
+    {
+     "id": "hammer::base64::decode",
+     "kind": "function",
+     "signature": "pub fn decode(text: &str) -> Option<Vec<u8>>",
+     "since": "1.0.0",
+     "doc": "The bytes `text` holds, or none for text that is not base64: a byte outside the alphabet, `=` anywhere\nbut the end, more than two `=` or too few to fill the last group of four, or a last group of one\ncharacter. Padding may be left out altogether."
+    },
+    {
+     "id": "hammer::base64::serialize",
+     "kind": "function",
+     "signature": "pub fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error>",
+     "since": "1.0.0",
+     "doc": "Writes a `&[u8]` field as base64: `#[serde(serialize_with = \"hammer::base64::serialize\")]`."
+    }
+   ]
+  },
+  {
+   "name": "hammer::base64::bytes",
+   "doc": "A `Vec<u8>` field as base64: `#[serde(with = \"hammer::base64::bytes\")]`.",
+   "items": [
+    {
+     "id": "hammer::base64::bytes::serialize",
+     "kind": "function",
+     "signature": "pub fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error>",
+     "since": "1.0.0",
+     "doc": "Writes the bytes as a base64 string."
+    },
+    {
+     "id": "hammer::base64::bytes::deserialize",
+     "kind": "function",
+     "signature": "pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error>",
+     "since": "1.0.0",
+     "doc": "Reads a base64 string, failing with `invalid base64` when it isn't one."
+    }
+   ]
+  },
+  {
+   "name": "hammer::base64::option",
+   "doc": "An `Option<Vec<u8>>` field as base64, None as null: `#[serde(with = \"hammer::base64::option\")]`.",
+   "items": [
+    {
+     "id": "hammer::base64::option::serialize",
+     "kind": "function",
+     "signature": "pub fn serialize<S: Serializer>(bytes: &Option<Vec<u8>>, serializer: S) -> Result<S::Ok, S::Error>",
+     "since": "1.0.0",
+     "doc": "Writes the bytes as a base64 string, or null for None."
+    },
+    {
+     "id": "hammer::base64::option::deserialize",
+     "kind": "function",
+     "signature": "pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<u8>>, D::Error>",
+     "since": "1.0.0",
+     "doc": "Reads a base64 string, or null as None, failing with `invalid base64` for any other string."
+    }
+   ]
+  },
+  {
+   "name": "hammer::diagnose",
+   "doc": "The `diagnose` export: Hammer sends paragraphs of a scene, and the plugin replies with the issues\nin them, which the editor underlines. A check's manifest `scope` says which paragraphs: `paragraph`,\nthe default, sends only those whose text the check has not seen; `scene` sends every paragraph of\nthe scene each time, blank ones included, for issues that depend on other paragraphs.\n\n```rust\nlet request: Request = hammer::input_json()?;\nlet mut reply = Reply::default();\nfor (paragraph, text) in request.paragraphs.iter().enumerate() {\n    for word in hammer::words(text).filter(|it| it.text.eq_ignore_ascii_case(\"very\")) {\n        reply.diagnostics.push(Diagnostic {\n            paragraph,\n            start: word.start,\n            end: word.end,\n            message: \"Often weaker than nothing\".into(),\n            fixes: vec![Fix::Labelled { replacement: String::new(), label: \"Remove “very”\".into() }],\n            severity: Severity::Suggestion,\n        });\n    }\n}\nOk(serde_json::to_vec(&reply)?)\n```",
+   "items": [
+    {
+     "id": "hammer::diagnose::Request",
+     "kind": "struct",
+     "signature": "pub struct Request {\n    pub diagnostics: String,\n    pub paragraphs: Vec<String>,\n    pub language: Option<String>,\n    pub project: String,\n    pub settings: Map<String, Value>,\n    pub locale: Option<String>,\n}",
+     "since": "1.0.0",
+     "doc": "What the `diagnose` export is given: read it with [`input_json`](#hammer::input_json).",
+     "members": [
+      {
+       "name": "diagnostics",
+       "since": "1.0.0",
+       "doc": "Which of the manifest's `[[diagnostics]]` checks to run."
+      },
+      {
+       "name": "paragraphs",
+       "since": "1.0.0",
+       "doc": "The paragraphs to check, as plain text without markdown."
+      },
+      {
+       "name": "language",
+       "since": "1.0.0",
+       "doc": "The project's BCP 47 tag, or none."
+      },
+      {
+       "name": "project",
+       "since": "1.0.0",
+       "doc": "The name of the project the text belongs to, for operations such as `entry.list`."
+      },
+      {
+       "name": "settings",
+       "since": "1.0.0",
+       "doc": "The plugin's declared settings, every key present."
+      },
+      {
+       "name": "locale",
+       "since": "1.0.0",
+       "doc": "The UI's BCP 47 tag, for messages in the user's language; not `Request::language`, the text's."
+      }
+     ]
+    },
+    {
+     "id": "hammer::diagnose::Reply",
+     "kind": "struct",
+     "signature": "pub struct Reply {\n    pub diagnostics: Vec<Diagnostic>,\n}",
+     "since": "1.0.0",
+     "doc": "What the `diagnose` export returns, as JSON from serde_json. The default reports no issues.",
+     "members": [
+      {
+       "name": "diagnostics",
+       "since": "1.0.0",
+       "doc": "The issues found."
+      }
+     ]
+    },
+    {
+     "id": "hammer::diagnose::Diagnostic",
+     "kind": "struct",
+     "signature": "pub struct Diagnostic {\n    pub paragraph: usize,\n    pub start: usize,\n    pub end: usize,\n    pub message: String,\n    pub fixes: Vec<Fix>,\n    pub severity: Severity,\n}",
+     "since": "1.0.0",
+     "doc": "An issue in one paragraph, from `start` to `end` as UTF-8 byte offsets into it, which [`words`](#hammer::words) gives\nand [`char_byte_offsets`](#hammer::char_byte_offsets) makes of character positions.",
+     "members": [
+      {
+       "name": "paragraph",
+       "since": "1.0.0",
+       "doc": "The paragraph's index in [`Request::paragraphs`](#hammer::diagnose::Request)."
+      },
+      {
+       "name": "start",
+       "since": "1.0.0",
+       "doc": "The byte offset where it starts."
+      },
+      {
+       "name": "end",
+       "since": "1.0.0",
+       "doc": "The byte offset just after it."
+      },
+      {
+       "name": "message",
+       "since": "1.0.0",
+       "doc": "What is wrong, for the user."
+      },
+      {
+       "name": "fixes",
+       "since": "1.0.0",
+       "doc": "Replacements offered to the user; may be empty."
+      },
+      {
+       "name": "severity",
+       "since": "1.0.0",
+       "doc": "How it is underlined; `Default::default()` is a mistake."
+      }
+     ]
+    },
+    {
+     "id": "hammer::diagnose::Severity",
+     "kind": "enum",
+     "signature": "pub enum Severity {\n    #[default]\n    Error,\n    Suggestion,\n}",
+     "since": "1.0.0",
+     "doc": "How serious a [`Diagnostic`](#hammer::diagnose::Diagnostic) is, which decides its underline. The JSON leaves out `Severity::Error`, the\ndefault.",
+     "members": [
+      {
+       "name": "Error",
+       "since": "1.0.0",
+       "doc": "A mistake: a wavy underline."
+      },
+      {
+       "name": "Suggestion",
+       "since": "1.0.0",
+       "doc": "Something the user may want to change: a quieter, dotted underline."
+      }
+     ]
+    },
+    {
+     "id": "hammer::diagnose::Fix",
+     "kind": "enum",
+     "signature": "pub enum Fix {\n    Replace(String),\n    Labelled {\n        replacement: String,\n        label: String,\n    },\n}",
+     "since": "1.0.0",
+     "doc": "A replacement for a [`Diagnostic`](#hammer::diagnose::Diagnostic)'s range, shown to the user as itself, or as a label where the\nreplacement alone would not say what it does, such as removing a word.",
+     "members": [
+      {
+       "name": "Replace",
+       "since": "1.0.0",
+       "doc": "Shown as the replacement itself; a bare string in the JSON."
+      },
+      {
+       "name": "Labelled",
+       "since": "1.0.0",
+       "doc": "Shown as a label; an object in the JSON."
+      },
+      {
+       "name": "Labelled.replacement",
+       "since": "1.0.0",
+       "doc": "What replaces the range; empty to remove it."
+      },
+      {
+       "name": "Labelled.label",
+       "since": "1.0.0",
+       "doc": "What the user sees."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "hammer::export",
+   "doc": "The `export` export: renders one of the manifest's `[[exporters]]` formats from the story, and\nreturns the file's bytes.\n\n```rust\nlet request: hammer::export::Request = hammer::input_json()?;\nlet mut text = format!(\"{}\\n\", request.project_name);\nfor chapter in &request.chapters {\n    text += &format!(\"{}: {} scenes\\n\", chapter.name, chapter.scenes.len());\n}\nOk(text)\n```\n\nAn exporter whose manifest entry sets `images = true` gets the files of the images the story shows\nin [`Request::images`](#hammer::export::Request), and with `cover = true` as well, the project's cover. In markdown, an image\nis `![image](hammer://image/<id>)`, which [`images`](#hammer::images) reads; in prose, a line holding only an\nimage is a block `{\"type\": \"image\", \"id\": 5, \"name\": \"Map\"}`, which [`prose_image_id`](#hammer::export::prose_image_id) reads, with the\nlayout the user gave it (`\"width\"` and `\"align\"`) for [`prose_image_layout`](#hammer::export::prose_image_layout). An image\ninside a line, or one whose file Hammer could not read, is its name as text, never a block.\n\n```rust\nlet request: hammer::export::Request = hammer::input_json()?;\nfor scene in request.chapters.iter().flat_map(|chapter| &chapter.scenes) {\n    for id in hammer::images::find_ids(scene) {\n        if let Some(image) = request.image(id) { /* image.content holds the file */ }\n    }\n}\n```\n\nAn exporter whose manifest entry sets `output = \"archive\"` returns an [`Archive`](#hammer::export::Archive) instead: files that\nHammer zips, in order, into the one export file, whose `extension` and `mime` the manifest still\ngives (`zip` and `application/zip`). An image Hammer sent is named by its id, and Hammer writes its\nbytes, so the reply carries none.\n\n```rust\nlet mut archive = hammer::export::Archive::new();\narchive.text(\"story.md\", story)?;\nfor image in &request.images {\n    archive.image(&format!(\"images/{}.{}\", image.id, image.extension), image)?;\n}\narchive.to_json()\n```",
+   "items": [
+    {
+     "id": "hammer::export::Request",
+     "kind": "struct",
+     "signature": "pub struct Request {\n    pub format: String,\n    pub project_name: String,\n    pub language: String,\n    pub top_level_as_chapters: bool,\n    pub chapters: Vec<Chapter>,\n    pub settings: Map<String, Value>,\n    pub locale: Option<String>,\n    pub images: Vec<Image>,\n    pub cover_image_id: Option<i32>,\n}",
+     "since": "1.0.0",
+     "doc": "What the `export` export is given, camelCase in the JSON: read it with [`input_json`](#hammer::input_json).",
+     "members": [
+      {
+       "name": "format",
+       "since": "1.0.0",
+       "doc": "Which of the manifest's `[[exporters]]` formats to render."
+      },
+      {
+       "name": "project_name",
+       "since": "1.0.0",
+       "doc": "The project's name."
+      },
+      {
+       "name": "language",
+       "since": "1.0.0",
+       "doc": "The project's BCP 47 tag; `en` when the request has none."
+      },
+      {
+       "name": "top_level_as_chapters",
+       "since": "1.0.0",
+       "doc": "Whether the scene tree's top-level nodes are chapters; when not, the story is one chapter. True when\nthe request doesn't say."
+      },
+      {
+       "name": "chapters",
+       "since": "1.0.0",
+       "doc": "The story, chapter by chapter."
+      },
+      {
+       "name": "settings",
+       "since": "1.0.0",
+       "doc": "The plugin's declared settings, every key present."
+      },
+      {
+       "name": "locale",
+       "since": "1.0.0",
+       "doc": "The UI's BCP 47 tag, for replying in the user's language; not `Request::language`, the story's."
+      },
+      {
+       "name": "images",
+       "since": "1.0.0",
+       "doc": "For a format whose manifest entry sets `images = true`, each project image the story refers to\nwhose file Hammer could read, sorted by id, and the cover with `cover = true`; empty otherwise."
+      },
+      {
+       "name": "cover_image_id",
+       "since": "1.0.0",
+       "doc": "The cover's id among `Request::images`, with `cover = true`; none when the project has no cover\nor its file could not be read."
+      }
+     ]
+    },
+    {
+     "id": "hammer::export::Request::image",
+     "kind": "function",
+     "signature": "pub fn image(&self, id: i32) -> Option<&Image>",
+     "since": "1.0.0",
+     "doc": "The image `id` among [`Request::images`](#hammer::export::Request), or none when it is not there."
+    },
+    {
+     "id": "hammer::export::Request::cover",
+     "kind": "function",
+     "signature": "pub fn cover(&self) -> Option<&Image>",
+     "since": "1.0.0",
+     "doc": "The cover among [`Request::images`](#hammer::export::Request), or none when there is none."
+    },
+    {
+     "id": "hammer::export::Chapter",
+     "kind": "struct",
+     "signature": "pub struct Chapter {\n    pub name: String,\n    pub scenes: Vec<String>,\n    pub prose: Vec<Vec<Value>>,\n}",
+     "since": "1.0.0",
+     "doc": "A chapter's scenes: as markdown in `scenes`, or, for a format whose manifest entry sets\n`input = \"prose\"`, in `prose` as Hammer's parsed blocks. The other is empty.\n\nWith `images = true`, a line holding only an image is an `image` block, which [`prose_image_id`](#hammer::export::prose_image_id)\nreads; an image inside a line, or one whose file Hammer could not read, is its name as text, never a\nblock.",
+     "members": [
+      {
+       "name": "name",
+       "since": "1.0.0",
+       "doc": "The chapter's name."
+      },
+      {
+       "name": "scenes",
+       "since": "1.0.0",
+       "doc": "Each scene's markdown."
+      },
+      {
+       "name": "prose",
+       "since": "1.0.0",
+       "doc": "Each scene's blocks."
+      }
+     ]
+    },
+    {
+     "id": "hammer::export::Image",
+     "kind": "struct",
+     "signature": "pub struct Image {\n    pub id: i32,\n    pub name: String,\n    pub extension: String,\n    pub mime_type: String,\n    pub content: Vec<u8>,\n}",
+     "since": "1.0.0",
+     "doc": "A project image and its file: `image.get`'s `ops::ImageContent` with `mime_type` added.",
+     "members": [
+      {
+       "name": "id",
+       "since": "1.0.0",
+       "doc": "The id references and [`Archive::image`](#hammer::export::Archive::image) name it by."
+      },
+      {
+       "name": "name",
+       "since": "1.0.0",
+       "doc": "Its name in the project."
+      },
+      {
+       "name": "extension",
+       "since": "1.0.0",
+       "doc": "Its file's extension, such as `png`."
+      },
+      {
+       "name": "mime_type",
+       "since": "1.0.0",
+       "doc": "The file's media type; `application/octet-stream` when Hammer does not know the extension."
+      },
+      {
+       "name": "content",
+       "since": "1.0.0",
+       "doc": "The file's bytes, base64 in the JSON; a request where it isn't fails to read as a whole."
+      }
+     ]
+    },
+    {
+     "id": "hammer::export::prose_image_id",
+     "kind": "function",
+     "signature": "pub fn prose_image_id(block: &Value) -> Option<i32>",
+     "since": "1.0.0",
+     "doc": "The id of a prose `image` block, `{\"type\": \"image\", \"id\": 5, \"name\": \"Map\"}`; none for any other\nblock."
+    },
+    {
+     "id": "hammer::export::prose_image_layout",
+     "kind": "function",
+     "signature": "pub fn prose_image_layout(block: &Value) -> Layout",
+     "since": "1.0.0",
+     "doc": "The layout of a prose `image` block, `{\"type\": \"image\", \"id\": 5, \"name\": \"Map\", \"width\": 50, \"align\":\n\"left\"}`: Hammer writes `width`, 1 to 100 percent of the text width, and `align`, `left` or `right`,\neach only when the user set one, so either can be missing. A missing key, a value out of range,\nand any other block give the default, 70% of the text width and centred."
+    },
+    {
+     "id": "hammer::export::Archive",
+     "kind": "struct",
+     "signature": "pub struct Archive {\n    files: Vec<File>,\n}",
+     "since": "1.0.0",
+     "doc": "What the `export` export returns, as [`Archive::to_json`](#hammer::export::Archive::to_json), for a format whose manifest entry sets\n`output = \"archive\"`: files Hammer zips in the order they were added.\n\nA path is relative, with `/` between its segments: not empty, not starting with `/`, no `\\`, no\nempty segment (so no `//` or trailing `/`), no `.` or `..` segment, and not a path already added.\nAdding a file with any other path fails, naming it, as Hammer would refuse the reply. Each method that\nadds one returns the archive, so calls chain after `?`."
+    },
+    {
+     "id": "hammer::export::Archive::new",
+     "kind": "function",
+     "signature": "pub fn new() -> Archive",
+     "since": "1.0.0",
+     "doc": "An archive without files."
+    },
+    {
+     "id": "hammer::export::Archive::text",
+     "kind": "function",
+     "signature": "pub fn text(&mut self, path: impl Into<String>, text: impl Into<String>) -> crate::Result<&mut Archive>",
+     "since": "1.0.0",
+     "doc": "Adds `text` as the file at `path`, written as UTF-8."
+    },
+    {
+     "id": "hammer::export::Archive::bytes",
+     "kind": "function",
+     "signature": "pub fn bytes(&mut self, path: impl Into<String>, bytes: &[u8]) -> crate::Result<&mut Archive>",
+     "since": "1.0.0",
+     "doc": "Adds `bytes` as the file at `path`."
+    },
+    {
+     "id": "hammer::export::Archive::base64",
+     "kind": "function",
+     "signature": "pub fn base64(&mut self, path: impl Into<String>, encoded: impl Into<String>) -> crate::Result<&mut Archive>",
+     "since": "1.0.0",
+     "doc": "Adds the file at `path` whose bytes `encoded` holds as standard padded base64, passed on without\ndecoding it, for base64 a plugin kept itself; Hammer fails the export when it is not base64."
+    },
+    {
+     "id": "hammer::export::Archive::image",
+     "kind": "function",
+     "signature": "pub fn image(&mut self, path: impl Into<String>, image: impl ArchiveImage) -> crate::Result<&mut Archive>",
+     "since": "1.0.0",
+     "doc": "Adds an image of [`Request::images`](#hammer::export::Request) as the file at `path`, named by its id: `5` or `&image`. Hammer\nwrites its bytes, so the reply carries none; an id it did not send fails the export."
+    },
+    {
+     "id": "hammer::export::Archive::to_json",
+     "kind": "function",
+     "signature": "pub fn to_json(&self) -> crate::Result<String>",
+     "since": "1.0.0",
+     "doc": "The `export` export's reply, to return from [`run`](#hammer::run)'s body; fails when no file was added."
+    },
+    {
+     "id": "hammer::export::ArchiveImage",
+     "kind": "trait",
+     "signature": "pub trait ArchiveImage {\n    fn id(&self) -> i32;\n}",
+     "since": "1.0.0",
+     "doc": "What [`Archive::image`](#hammer::export::Archive::image) names an image of [`Request::images`](#hammer::export::Request) by: its id, or the [`Image`](#hammer::export::Image) itself."
+    }
+   ]
+  },
+  {
+   "name": "hammer::http",
+   "doc": "HTTP requests, through Extism's `http_request`. Hammer allows only the hosts the manifest names\nunder `permissions.http`, which the user approves at install, and an address the user enters in the\nsetting `permissions.userHosts` names; a request to any other ends the call.",
+   "items": [
+    {
+     "id": "hammer::http::Response",
+     "kind": "struct",
+     "signature": "pub struct Response {\n    pub status: u16,\n    pub body: Vec<u8>,\n}",
+     "since": "1.0.0",
+     "doc": "What a host replied.",
+     "members": [
+      {
+       "name": "status",
+       "since": "1.0.0",
+       "doc": "The HTTP status code."
+      },
+      {
+       "name": "body",
+       "since": "1.0.0",
+       "doc": "The body's bytes; empty when there was none."
+      }
+     ]
+    },
+    {
+     "id": "hammer::http::Response::is_success",
+     "kind": "function",
+     "signature": "pub fn is_success(&self) -> bool",
+     "since": "1.0.0",
+     "doc": "Whether the status is from 200 to 299."
+    },
+    {
+     "id": "hammer::http::request",
+     "kind": "function",
+     "signature": "pub fn request(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&[u8]>) -> crate::Result<Response>",
+     "since": "1.0.0",
+     "doc": "Sends a request and waits for its response. A response of any status is Ok, so check\n[`Response::is_success`](#hammer::http::Response::is_success). An empty body isn't sent. A request Hammer refuses, such as to a host the\nmanifest does not name, or one with no response, such as on a network that is down, ends the call with\nHammer's error rather than returning."
+    },
+    {
+     "id": "hammer::http::form",
+     "kind": "function",
+     "signature": "pub fn form(fields: &[(&str, &str)]) -> String",
+     "since": "1.0.0",
+     "doc": "`fields` as `application/x-www-form-urlencoded` form data, such as `text=a+b%26c&x=%C3%A9`."
+    }
+   ]
+  },
+  {
+   "name": "hammer::images",
+   "doc": "Image references in Markdown. Hammer shows a project image as `![image](hammer://image/<id>)`, or\nwith the destination in angle brackets, `<hammer://image/<id>>`. The alt text means nothing: Hammer\nshows the image's own name. A reference may carry the image's layout after a `?`,\n`hammer://image/<id>?w=50&align=left`, which [`parse_layout`](#hammer::images::parse_layout) reads: its width as a percentage of the text\nwidth, and the side it sits against.\n\n```rust\nlet scene = ops::scene::read(&project, id)?;\nfor image_id in hammer::images::find_ids(&scene.markdown) {\n    let image = ops::image::get(&project, image_id)?;\n    hammer::log::info(&format!(\"{}.{}: {} bytes\", image.name, image.extension, image.content.len()));\n}\n```",
+   "items": [
+    {
+     "id": "hammer::images::PREFIX",
+     "kind": "constant",
+     "signature": "pub const PREFIX: &str = \"hammer://image/\";",
+     "since": "1.0.0",
+     "doc": "What every image reference starts with."
+    },
+    {
+     "id": "hammer::images::reference",
+     "kind": "function",
+     "signature": "pub fn reference(image_id: i32) -> String",
+     "since": "1.0.0",
+     "doc": "The reference to the image `image_id`, `hammer://image/<id>`, for Markdown such as `![image](…)`."
+    },
+    {
+     "id": "hammer::images::Align",
+     "kind": "enum",
+     "signature": "pub enum Align {\n    Left,\n    Right,\n}",
+     "since": "1.0.0",
+     "doc": "The side of the text an image sits against; an image without one is centred.",
+     "members": [
+      {
+       "name": "Left",
+       "since": "1.0.0",
+       "doc": "Against the left, `left`."
+      },
+      {
+       "name": "Right",
+       "since": "1.0.0",
+       "doc": "Against the right, `right`."
+      }
+     ]
+    },
+    {
+     "id": "hammer::images::Align::key",
+     "kind": "function",
+     "signature": "pub fn key(self) -> &'static str",
+     "since": "1.0.0",
+     "doc": "How a reference and a prose block spell the side: `left` or `right`."
+    },
+    {
+     "id": "hammer::images::Align::from_key",
+     "kind": "function",
+     "signature": "pub fn from_key(key: &str) -> Option<Align>",
+     "since": "1.0.0",
+     "doc": "The side a key spells, ignoring case; none for anything but `left` and `right`."
+    },
+    {
+     "id": "hammer::images::Layout",
+     "kind": "struct",
+     "signature": "pub struct Layout {\n    pub width_percent: Option<u8>,\n    pub align: Option<Align>,\n}",
+     "since": "1.0.0",
+     "doc": "How an image is laid out on its line. None is each part's default: 70% of the text width, and centred.",
+     "members": [
+      {
+       "name": "width_percent",
+       "since": "1.0.0",
+       "doc": "The width, from 1 to 100 percent of the text width."
+      },
+      {
+       "name": "align",
+       "since": "1.0.0",
+       "doc": "The side it sits against."
+      }
+     ]
+    },
+    {
+     "id": "hammer::images::Layout::width",
+     "kind": "function",
+     "signature": "pub fn width(value: i64) -> Option<u8>",
+     "since": "1.0.0",
+     "doc": "`value` as a width when it is from 1 to 100, as Hammer reads one; none for anything else,\nwhich takes the default."
+    },
+    {
+     "id": "hammer::images::reference_with_layout",
+     "kind": "function",
+     "signature": "pub fn reference_with_layout(image_id: i32, layout: Layout) -> String",
+     "since": "1.0.0",
+     "doc": "The reference to the image `image_id` laid out as `layout`, such as `hammer://image/12?w=50&align=left`:\neach setting only when it is set, so a default layout is the plain [`reference()`](#hammer::images::reference)."
+    },
+    {
+     "id": "hammer::images::parse_reference",
+     "kind": "function",
+     "signature": "pub fn parse_reference(reference: &str) -> Option<i32>",
+     "since": "1.0.0",
+     "doc": "The image id a reference names: `hammer://image/3`, or `<hammer://image/3>`, is 3, and so is\n`hammer://image/3?w=50&align=left`, whose settings follow the id. None for anything else, such as\nanother scheme, an id that is empty, not all ASCII digits, or too large for an `i32`, or settings\nholding anything but ASCII letters, digits, `=`, and `&`."
+    },
+    {
+     "id": "hammer::images::parse_layout",
+     "kind": "function",
+     "signature": "pub fn parse_layout(reference: &str) -> Layout",
+     "since": "1.0.0",
+     "doc": "The layout a reference carries, `w` as a percentage from 1 to 100 and `align` as `left` or `right`,\nignoring case. A setting Hammer does not know, or a value out of range, is left at its default, as is\nthe layout of anything that [`parse_reference`](#hammer::images::parse_reference) reads no image from."
+    },
+    {
+     "id": "hammer::images::find_ids",
+     "kind": "function",
+     "signature": "pub fn find_ids(markdown: &str) -> Vec<i32>",
+     "since": "1.0.0",
+     "doc": "Every image id `markdown` refers to, each once, in the order they first appear: in images, angle-bracket\ndestinations, reference definitions (`[map]: hammer://image/3`), and code alike, as Hammer counts them.\nA reference is `hammer://image/` and its digits where no ASCII letter or digit, `_`, `+`, `.`, or `-`\ncomes just before it and no ASCII letter or digit, or `_`, just after, so `hammer://image/12x` names\nnone. An id too large for an `i32` names none either."
+    },
+    {
+     "id": "hammer::images::get",
+     "kind": "function",
+     "signature": "pub fn get(project: &str, reference: &str) -> crate::Result<crate::ops::ImageContent>",
+     "since": "1.0.0",
+     "doc": "The image a reference names, as [`parse_reference`](#hammer::images::parse_reference) reads it, with its bytes, through `image.get`. Needs\n`image.get` or `content:read`. Fails with `InvalidInput: Not an image reference: <reference>` for one\nthat names no image, and as `image.get` does for one not in `project`."
+    }
+   ]
+  },
+  {
+   "name": "hammer::log",
+   "doc": "Writes to Hammer's own log, where a message reads `Plugin '<id>': <message>`.",
+   "items": [
+    {
+     "id": "hammer::log::debug",
+     "kind": "function",
+     "signature": "pub fn debug(message: &str)",
+     "since": "1.0.0",
+     "doc": "Logs `message` at debug level."
+    },
+    {
+     "id": "hammer::log::info",
+     "kind": "function",
+     "signature": "pub fn info(message: &str)",
+     "since": "1.0.0",
+     "doc": "Logs `message` at info level."
+    },
+    {
+     "id": "hammer::log::warn",
+     "kind": "function",
+     "signature": "pub fn warn(message: &str)",
+     "since": "1.0.0",
+     "doc": "Logs `message` at warn level."
+    },
+    {
+     "id": "hammer::log::error",
+     "kind": "function",
+     "signature": "pub fn error(message: &str)",
+     "since": "1.0.0",
+     "doc": "Logs `message` at error level."
+    }
+   ]
+  },
+  {
+   "name": "hammer::ops",
+   "doc": "Hammer's operations, typed. Each function runs one operation, as [`call`](#hammer::call) would. A plugin may\ncall only those its manifest's `[permissions]` ask for: each function's documentation names what it needs.\n\nModules follow the operations' names: `scene.meta.write` is `ops::scene::meta::write`. Required inputs are\nparameters, text as `&str` and lists as slices. Optional ones come last, in an `...Options` struct. A name\nthat is a Rust keyword takes `r#`: `r#type`, `ops::scene::r#move`.\n\n```rust\nlet scene = ops::scene::read(&project, 12)?;\nlet options = ops::entry::EntryListOptions { r#type: Some(EntryKind::Person), ..Default::default() };\nlet people = ops::entry::list(&project, options)?.entries;\n```\n\nEvery output struct has `Default` and fills in a field Hammer leaves out. An enum value this kit doesn't\nknow, from a later Hammer, reads as `Unknown`, which Hammer rejects as an input.\n\nBinary content is `&[u8]` as an input and `Vec<u8>` in an output, carried as base64. `image::bytes`,\n`image::add::bytes`, and `image::replace::bytes` carry it raw instead, a quarter smaller, through\n[`call_bytes`](#hammer::call_bytes) and [`call_with_bytes`](#hammer::call_with_bytes). They need Hammer 4.1. On an older one, `image::bytes`\nfails as NotFound and the other two as InvalidInput, so a plugin that also runs there checks\n`ops::ops::list()`, and falls back to `image::get`, `image::add`, or `image::replace`.\n`OperationDescriptor::bytes` says which side of an operation carries bytes.\n\nGenerated from api/operations.json by kotlin/codegen: regenerate rather than edit.",
+   "items": []
+  },
+  {
+   "name": "hammer::server",
+   "doc": "Requests to a service on the user's own Hammer sync server, such as `languagetool`, through\n`hammer_server_request`. Hammer sends them as the signed-in user, so the plugin never holds their\ncredentials, and only to the services the manifest names under `permissions.hammerServer`.\n[`languagetool`](#hammer::server::languagetool) has typed functions for the `languagetool` service; [`request()`](#hammer::server::request) reaches any other.",
+   "items": [
+    {
+     "id": "hammer::server::Response",
+     "kind": "struct",
+     "signature": "pub struct Response {\n    pub status: u16,\n    pub body: String,\n}",
+     "since": "1.0.0",
+     "doc": "What a service replied.",
+     "members": [
+      {
+       "name": "status",
+       "since": "1.0.0",
+       "doc": "The HTTP status code."
+      },
+      {
+       "name": "body",
+       "since": "1.0.0",
+       "doc": "The body's text; empty when there was none."
+      }
+     ]
+    },
+    {
+     "id": "hammer::server::Response::is_success",
+     "kind": "function",
+     "signature": "pub fn is_success(&self) -> bool",
+     "since": "1.0.0",
+     "doc": "Whether the status is from 200 to 299."
+    },
+    {
+     "id": "hammer::server::Response::error",
+     "kind": "function",
+     "signature": "pub fn error(&self) -> Option<ServerError>",
+     "since": "1.0.0",
+     "doc": "What a status other than success means; None on success. 429 is [`ErrorKind::RateLimited`](#hammer::server::ErrorKind), any other\n4xx [`ErrorKind::Rejected`](#hammer::server::ErrorKind), and anything else [`ErrorKind::ServiceFailed`](#hammer::server::ErrorKind). The message is the one the\nsync server gave for the user, the `displayMessage` of a JSON body, or without one\n`The service replied <status>`, then `: ` and up to 200 characters of the body unless it is blank."
+    },
+    {
+     "id": "hammer::server::ErrorKind",
+     "kind": "enum",
+     "signature": "pub enum ErrorKind {\n    NotSignedIn,\n    Unavailable,\n    Network,\n    NotPermitted,\n    Invalid,\n    RateLimited,\n    Rejected,\n    ServiceFailed,\n}",
+     "since": "1.0.0",
+     "doc": "Why a request failed: the first five are from Hammer, when it has no reply to give; the rest are what\n[`Response::error`](#hammer::server::Response::error) makes of a reply's status. A `match` needs a `_` arm, since there may be more.",
+     "members": [
+      {
+       "name": "NotSignedIn",
+       "since": "1.0.0",
+       "doc": "No sync account in this workspace, or its session has ended."
+      },
+      {
+       "name": "Unavailable",
+       "since": "1.0.0",
+       "doc": "The sync server doesn't offer the service."
+      },
+      {
+       "name": "Network",
+       "since": "1.0.0",
+       "doc": "The sync server couldn't be reached."
+      },
+      {
+       "name": "NotPermitted",
+       "since": "1.0.0",
+       "doc": "The manifest doesn't name the service."
+      },
+      {
+       "name": "Invalid",
+       "since": "1.0.0",
+       "doc": "A refused method or path, or a reply that isn't text, or isn't what the service should send, which is\nalso how [`languagetool`](#hammer::server::languagetool)'s functions report one they can't read."
+      },
+      {
+       "name": "RateLimited",
+       "since": "1.0.0",
+       "doc": "Too many requests: 429. The sync server allows more after a minute."
+      },
+      {
+       "name": "Rejected",
+       "since": "1.0.0",
+       "doc": "The service refused the request, such as one too large or in a language it doesn't check: 4xx."
+      },
+      {
+       "name": "ServiceFailed",
+       "since": "1.0.0",
+       "doc": "The service failed, or the sync server couldn't reach it: 5xx, or any other status."
+      }
+     ]
+    },
+    {
+     "id": "hammer::server::ServerError",
+     "kind": "struct",
+     "signature": "pub struct ServerError {\n    pub kind: ErrorKind,\n    pub message: String,\n}",
+     "since": "1.0.0",
+     "doc": "Why a request to the sync server failed. It displays as its message, which the user sees when `?` turns it\ninto a [`Error`](#hammer::Error).",
+     "members": [
+      {
+       "name": "kind",
+       "since": "1.0.0",
+       "doc": "What went wrong, to act on."
+      },
+      {
+       "name": "message",
+       "since": "1.0.0",
+       "doc": "What went wrong, for the user."
+      }
+     ]
+    },
+    {
+     "id": "hammer::server::request",
+     "kind": "function",
+     "signature": "pub fn request(\n    service: &str,\n    method: &str,\n    path: &str,\n    headers: &[(&str, &str)],\n    body: Option<&[u8]>,\n) -> Result<Response, ServerError>",
+     "since": "1.0.0",
+     "doc": "Sends a request to `service`, at `path` under it (such as `/v2/check`), and waits for its response.\n`method` is `GET` or `POST`; only `Content-Type` and `Accept` headers are sent, and an empty body isn't.\n\nA response of any status is Ok, and [`Response::error`](#hammer::server::Response::error) says what a failed one means. Err is a request with\nno response to give: NotSignedIn, Unavailable, Network, NotPermitted, or Invalid."
+    }
+   ]
+  },
+  {
+   "name": "hammer::server::languagetool",
+   "doc": "LanguageTool on the user's sync server: the `languagetool` service, which forwards to the\nLanguageTool server its admin set up. The manifest names it under `permissions.hammerServer`:\n\n```toml\n[permissions]\nhammerServer = [\"languagetool\"]\n```\n\n```rust\nuse hammer::server::languagetool::{self, CheckRequest};\n\nlet checked = languagetool::check(&CheckRequest::new(text, \"en-US\"))?;\nfor found in &checked.matches {\n    if let Some(range) = found.byte_range(text) {\n        hammer::log::info(&format!(\"{}: {}\", &text[range], found.message));\n    }\n}\n```\n\nA field LanguageTool leaves out of its reply takes its default, but for [`Match::offset`](#hammer::server::languagetool::Match), [`Match::length`](#hammer::server::languagetool::Match),\n[`Replacement::value`](#hammer::server::languagetool::Replacement), [`RuleUrl::value`](#hammer::server::languagetool::RuleUrl), and those of [`Language`](#hammer::server::languagetool::Language): a reply without one of these can't be\nread.",
+   "items": [
+    {
+     "id": "hammer::server::languagetool::SERVICE",
+     "kind": "constant",
+     "signature": "pub const SERVICE: &str = \"languagetool\";",
+     "since": "1.0.0",
+     "doc": "The service's name, as the manifest lists it under `permissions.hammerServer`."
+    },
+    {
+     "id": "hammer::server::languagetool::CHECK_PATH",
+     "kind": "constant",
+     "signature": "pub const CHECK_PATH: &str = \"/v2/check\";",
+     "since": "1.0.0",
+     "doc": "The path under the service that [`check`](#hammer::server::languagetool::check) posts to."
+    },
+    {
+     "id": "hammer::server::languagetool::LANGUAGES_PATH",
+     "kind": "constant",
+     "signature": "pub const LANGUAGES_PATH: &str = \"/v2/languages\";",
+     "since": "1.0.0",
+     "doc": "The path under the service that [`languages`](#hammer::server::languagetool::languages) reads."
+    },
+    {
+     "id": "hammer::server::languagetool::DEFAULT_MAX_REQUEST_BYTES",
+     "kind": "constant",
+     "signature": "pub const DEFAULT_MAX_REQUEST_BYTES: usize = 100_000;",
+     "since": "1.0.0",
+     "doc": "The most a check's encoded form may be on a sync server left at its defaults; an admin may allow\nmore. Encoding can triple text that isn't ASCII, so keep a check's text to about 30,000 bytes."
+    },
+    {
+     "id": "hammer::server::languagetool::Level",
+     "kind": "enum",
+     "signature": "pub enum Level {\n    #[default]\n    Default,\n    Picky,\n}",
+     "since": "1.0.0",
+     "doc": "How much a check looks for.",
+     "members": [
+      {
+       "name": "Default",
+       "since": "1.0.0",
+       "doc": "LanguageTool's usual checks."
+      },
+      {
+       "name": "Picky",
+       "since": "1.0.0",
+       "doc": "More checks of style and typography."
+      }
+     ]
+    },
+    {
+     "id": "hammer::server::languagetool::CheckRequest",
+     "kind": "struct",
+     "signature": "pub struct CheckRequest {\n    pub text: String,\n    pub language: String,\n    pub mother_tongue: Option<String>,\n    pub preferred_variants: Vec<String>,\n    pub enabled_rules: Vec<String>,\n    pub disabled_rules: Vec<String>,\n    pub enabled_categories: Vec<String>,\n    pub disabled_categories: Vec<String>,\n    pub enabled_only: bool,\n    pub level: Level,\n}",
+     "since": "1.0.0",
+     "doc": "A check of `CheckRequest::text`. Rules and categories are LanguageTool's ids, such as\n`EN_A_VS_AN` or `TYPOS`. Struct update syntax sets the options:\n\n```rust\nCheckRequest { disabled_rules: vec![\"WHITESPACE_RULE\".into()], ..CheckRequest::new(text, \"auto\") }\n```",
+     "members": [
+      {
+       "name": "text",
+       "since": "1.0.0",
+       "doc": "The text to check; see [`DEFAULT_MAX_REQUEST_BYTES`](#hammer::server::languagetool::DEFAULT_MAX_REQUEST_BYTES) for how much."
+      },
+      {
+       "name": "language",
+       "since": "1.0.0",
+       "doc": "A language code such as `en-US`, or `auto` for LanguageTool to detect it; a blank one is sent as `auto`."
+      },
+      {
+       "name": "mother_tongue",
+       "since": "1.0.0",
+       "doc": "The user's first language, for rules about false friends."
+      },
+      {
+       "name": "preferred_variants",
+       "since": "1.0.0",
+       "doc": "With `auto`, the variants to prefer, such as `en-GB` and `de-AT`."
+      },
+      {
+       "name": "enabled_rules",
+       "since": "1.0.0",
+       "doc": "Rules to turn on."
+      },
+      {
+       "name": "disabled_rules",
+       "since": "1.0.0",
+       "doc": "Rules to turn off."
+      },
+      {
+       "name": "enabled_categories",
+       "since": "1.0.0",
+       "doc": "Categories to turn on."
+      },
+      {
+       "name": "disabled_categories",
+       "since": "1.0.0",
+       "doc": "Categories to turn off."
+      },
+      {
+       "name": "enabled_only",
+       "since": "1.0.0",
+       "doc": "Only the enabled rules and categories, none of the rest."
+      },
+      {
+       "name": "level",
+       "since": "1.0.0",
+       "doc": "How much to look for."
+      }
+     ]
+    },
+    {
+     "id": "hammer::server::languagetool::CheckRequest::new",
+     "kind": "function",
+     "signature": "pub fn new(text: impl Into<String>, language: impl Into<String>) -> CheckRequest",
+     "since": "1.0.0",
+     "doc": "A check of `text` in `language`, every option at its default."
+    },
+    {
+     "id": "hammer::server::languagetool::CheckRequest::form",
+     "kind": "function",
+     "signature": "pub fn form(&self) -> String",
+     "since": "1.0.0",
+     "doc": "The form LanguageTool reads, URL-encoded: `text` and `language`, and the options that are set, each\nlist joined by commas."
+    },
+    {
+     "id": "hammer::server::languagetool::CheckResponse",
+     "kind": "struct",
+     "signature": "pub struct CheckResponse {\n    pub language: Option<CheckedLanguage>,\n    pub matches: Vec<Match>,\n    pub warnings: Warnings,\n}",
+     "since": "1.0.0",
+     "doc": "What a check found.",
+     "members": [
+      {
+       "name": "language",
+       "since": "1.0.0",
+       "doc": "The language the text was checked in."
+      },
+      {
+       "name": "matches",
+       "since": "1.0.0",
+       "doc": "The problems found."
+      },
+      {
+       "name": "warnings",
+       "since": "1.0.0",
+       "doc": "What was wrong with the check itself."
+      }
+     ]
+    },
+    {
+     "id": "hammer::server::languagetool::Warnings",
+     "kind": "struct",
+     "signature": "pub struct Warnings {\n    pub incomplete_results: bool,\n}",
+     "since": "1.0.0",
+     "doc": "What LanguageTool warns of about a check.",
+     "members": [
+      {
+       "name": "incomplete_results",
+       "since": "1.0.0",
+       "doc": "LanguageTool stopped before the end of the text, as when a check takes too long."
+      }
+     ]
+    },
+    {
+     "id": "hammer::server::languagetool::CheckedLanguage",
+     "kind": "struct",
+     "signature": "pub struct CheckedLanguage {\n    pub name: String,\n    pub code: String,\n    pub detected_language: Option<DetectedLanguage>,\n}",
+     "since": "1.0.0",
+     "doc": "The language the text was checked in, and the one LanguageTool detected in it.",
+     "members": [
+      {
+       "name": "name",
+       "since": "1.0.0",
+       "doc": "Its name, such as `English (US)`."
+      },
+      {
+       "name": "code",
+       "since": "1.0.0",
+       "doc": "Its code, such as `en-US`."
+      },
+      {
+       "name": "detected_language",
+       "since": "1.0.0",
+       "doc": "The language LanguageTool detected."
+      }
+     ]
+    },
+    {
+     "id": "hammer::server::languagetool::DetectedLanguage",
+     "kind": "struct",
+     "signature": "pub struct DetectedLanguage {\n    pub name: String,\n    pub code: String,\n    pub confidence: Option<f64>,\n}",
+     "since": "1.0.0",
+     "doc": "The language LanguageTool detected in a text.",
+     "members": [
+      {
+       "name": "name",
+       "since": "1.0.0",
+       "doc": "Its name, such as `English (US)`."
+      },
+      {
+       "name": "code",
+       "since": "1.0.0",
+       "doc": "Its code, such as `en-US`."
+      },
+      {
+       "name": "confidence",
+       "since": "1.0.0",
+       "doc": "How sure LanguageTool is, from 0 to 1."
+      }
+     ]
+    },
+    {
+     "id": "hammer::server::languagetool::Match",
+     "kind": "struct",
+     "signature": "pub struct Match {\n    pub message: String,\n    pub short_message: String,\n    pub offset: usize,\n    pub length: usize,\n    pub replacements: Vec<Replacement>,\n    pub context: Context,\n    pub sentence: String,\n    pub rule: Rule,\n}",
+     "since": "1.0.0",
+     "doc": "A problem LanguageTool found. offset and length count UTF-16\nunits of the text checked, as Java does; [`Match::byte_range`](#hammer::server::languagetool::Match::byte_range) has them as bytes.",
+     "members": [
+      {
+       "name": "message",
+       "since": "1.0.0",
+       "doc": "What is wrong, for the user."
+      },
+      {
+       "name": "short_message",
+       "since": "1.0.0",
+       "doc": "The message in brief; may be empty."
+      },
+      {
+       "name": "offset",
+       "since": "1.0.0",
+       "doc": "Where it starts, in UTF-16 units."
+      },
+      {
+       "name": "length",
+       "since": "1.0.0",
+       "doc": "How long it is, in UTF-16 units."
+      },
+      {
+       "name": "replacements",
+       "since": "1.0.0",
+       "doc": "What could replace it."
+      },
+      {
+       "name": "context",
+       "since": "1.0.0",
+       "doc": "The text around it."
+      },
+      {
+       "name": "sentence",
+       "since": "1.0.0",
+       "doc": "The sentence it is in."
+      },
+      {
+       "name": "rule",
+       "since": "1.0.0",
+       "doc": "The rule it broke."
+      }
+     ]
+    },
+    {
+     "id": "hammer::server::languagetool::Match::byte_range",
+     "kind": "function",
+     "signature": "pub fn byte_range(&self, text: &str) -> Option<Range<usize>>",
+     "since": "1.0.0",
+     "doc": "The match's bytes in `text`, the text that was checked; None when it runs past the end, or\nstarts or ends inside a character."
+    },
+    {
+     "id": "hammer::server::languagetool::Replacement",
+     "kind": "struct",
+     "signature": "pub struct Replacement {\n    pub value: String,\n    pub short_description: Option<String>,\n}",
+     "since": "1.0.0",
+     "doc": "A suggested replacement for a match's range.",
+     "members": [
+      {
+       "name": "value",
+       "since": "1.0.0",
+       "doc": "The text to put in its place."
+      },
+      {
+       "name": "short_description",
+       "since": "1.0.0",
+       "doc": "A note about the replacement, when it has one."
+      }
+     ]
+    },
+    {
+     "id": "hammer::server::languagetool::Context",
+     "kind": "struct",
+     "signature": "pub struct Context {\n    pub text: String,\n    pub offset: usize,\n    pub length: usize,\n}",
+     "since": "1.0.0",
+     "doc": "Some of the text around a match, with the match's place in it in UTF-16 units.",
+     "members": [
+      {
+       "name": "text",
+       "since": "1.0.0",
+       "doc": "The text around the match, the match included."
+      },
+      {
+       "name": "offset",
+       "since": "1.0.0",
+       "doc": "Where the match starts in it."
+      },
+      {
+       "name": "length",
+       "since": "1.0.0",
+       "doc": "How long the match is."
+      }
+     ]
+    },
+    {
+     "id": "hammer::server::languagetool::Rule",
+     "kind": "struct",
+     "signature": "pub struct Rule {\n    pub id: String,\n    pub sub_id: Option<String>,\n    pub description: String,\n    pub issue_type: String,\n    pub category: Category,\n    pub urls: Vec<RuleUrl>,\n}",
+     "since": "1.0.0",
+     "doc": "The rule a match broke.",
+     "members": [
+      {
+       "name": "id",
+       "since": "1.0.0",
+       "doc": "Its id, which [`CheckRequest::disabled_rules`](#hammer::server::languagetool::CheckRequest) takes."
+      },
+      {
+       "name": "sub_id",
+       "since": "1.0.0",
+       "doc": "Which of the rules sharing the id it is, when several do."
+      },
+      {
+       "name": "description",
+       "since": "1.0.0",
+       "doc": "What it checks for."
+      },
+      {
+       "name": "issue_type",
+       "since": "1.0.0",
+       "doc": "The kind of problem, such as `misspelling`, `grammar`, `style`, `typographical`, or `register`."
+      },
+      {
+       "name": "category",
+       "since": "1.0.0",
+       "doc": "Its category."
+      },
+      {
+       "name": "urls",
+       "since": "1.0.0",
+       "doc": "Pages explaining it."
+      }
+     ]
+    },
+    {
+     "id": "hammer::server::languagetool::Category",
+     "kind": "struct",
+     "signature": "pub struct Category {\n    pub id: String,\n    pub name: String,\n}",
+     "since": "1.0.0",
+     "doc": "A rule's category.",
+     "members": [
+      {
+       "name": "id",
+       "since": "1.0.0",
+       "doc": "Its id, which [`CheckRequest::disabled_categories`](#hammer::server::languagetool::CheckRequest) takes, such as `TYPOS`, `GRAMMAR`, `STYLE`, or\n`REDUNDANCY`."
+      },
+      {
+       "name": "name",
+       "since": "1.0.0",
+       "doc": "Its name."
+      }
+     ]
+    },
+    {
+     "id": "hammer::server::languagetool::RuleUrl",
+     "kind": "struct",
+     "signature": "pub struct RuleUrl {\n    pub value: String,\n}",
+     "since": "1.0.0",
+     "doc": "A page explaining the rule.",
+     "members": [
+      {
+       "name": "value",
+       "since": "1.0.0",
+       "doc": "The page's address."
+      }
+     ]
+    },
+    {
+     "id": "hammer::server::languagetool::Language",
+     "kind": "struct",
+     "signature": "pub struct Language {\n    pub name: String,\n    pub code: String,\n    pub long_code: String,\n}",
+     "since": "1.0.0",
+     "doc": "A language the server checks.",
+     "members": [
+      {
+       "name": "name",
+       "since": "1.0.0",
+       "doc": "Its name, such as `German (Austria)`."
+      },
+      {
+       "name": "code",
+       "since": "1.0.0",
+       "doc": "Its code without the variant, such as `de`."
+      },
+      {
+       "name": "long_code",
+       "since": "1.0.0",
+       "doc": "The code with its variant, such as `en-US`, which a check takes as its language."
+      }
+     ]
+    },
+    {
+     "id": "hammer::server::languagetool::check",
+     "kind": "function",
+     "signature": "pub fn check(request: &CheckRequest) -> Result<CheckResponse, ServerError>",
+     "since": "1.0.0",
+     "doc": "Checks `request`'s text on the sync server's LanguageTool. Unlike [`super::request()`](#hammer::server::request), a failed status is\nan Err, as [`Response::error`](#hammer::server::Response::error) describes it, and so is a reply that can't be read, as\n[`ErrorKind::Invalid`](#hammer::server::ErrorKind)."
+    },
+    {
+     "id": "hammer::server::languagetool::languages",
+     "kind": "function",
+     "signature": "pub fn languages() -> Result<Vec<Language>, ServerError>",
+     "since": "1.0.0",
+     "doc": "The languages the sync server's LanguageTool checks. Fails as [`check`](#hammer::server::languagetool::check) does."
+    }
+   ]
+  }
+ ]
+}

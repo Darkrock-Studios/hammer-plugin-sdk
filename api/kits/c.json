@@ -1,0 +1,1898 @@
+{
+ "format": 1,
+ "language": "c",
+ "sections": [
+  {
+   "name": "hammer.h",
+   "doc": "Hammer's plugin kit for C, on top of Extism's C PDK (extism-pdk.h).\n\nIn exactly one source file, define HAMMER_IMPLEMENTATION before including this header, and include this\none first. It applies to every kit header included after it: hammer.h, hammer_out.h, and\nhammer_diagnose.h define their functions in that file, and hammer_diagnose.h its export. The other\nheaders' functions are static inline, or static in hammer_test.h. It also defines EXTISM_IMPLEMENTATION,\nso don't define that yourself. Without EXTISM_USE_LIBC, it also provides the memset, memcpy, and strlen\nthat clang expects even from freestanding code; nothing else of libc is there.\n\nWith HAMMER_NATIVE defined, as c/test.sh does, a plugin compiles for the machine building it instead,\nwith libc and without Extism, so its logic can be unit tested natively (see hammer_test.h). Only memory,\n[`hammer_fail`](#hammer_fail), resources, and what builds on them are there: no operations or cache, and [`hammer_progress`](#hammer_progress)\ndoes nothing. Put an export written with EXTISM_EXPORTED_FUNCTION inside #ifndef HAMMER_NATIVE, and what\nis to be tested in functions it calls.\n\nThe rest of the kit: hammer_json.h reads JSON, hammer_out.h writes output, hammer_text.h finds\nwords in UTF-8 text, hammer_image.h finds image references in Markdown and reads and adds an image's\nbytes, hammer_base64.h decodes an export's images and encodes bytes, hammer_archive.h writes an archive\nexporter's reply, hammer_action.h reads an `action` export's request and writes its replies, and\nhammer_diagnose.h does a `diagnose` export's reading and writing.\n\nEach includes the kit headers it needs. hammer_json.h and hammer_base64.h need none, and the rest include\nthis one, and also:\n\n- hammer_text.h: hammer_word_classes.h.\n- hammer_archive.h: hammer_base64.h and hammer_out.h.\n- hammer_image.h, hammer_action.h, and hammer_diagnose.h: hammer_json.h, hammer_out.h, and hammer_text.h.\n\nThere is no malloc: [`hammer_alloc`](#hammer_alloc) gives out memory that lasts for one call. An export a plugin writes\nresets it first, then reads its input into fresh memory:\n\n```c\nint32_t EXTISM_EXPORTED_FUNCTION(export) {\n  hammer_alloc_reset();\n  uint64_t size = extism_input_length();\n  char *input = hammer_must_alloc(size);\n  extism_load_input(0, input, size);\n  ...\n  extism_output_buf(out.data, out.length);\n  return 0;\n}\n```\n\nThe reset gives out again what pointers from an earlier call point at, so clear static pointers and zero\nstatic HammerBuffers after it. [`hammer_alloc_keep`](#hammer_alloc_keep) keeps what later calls need, such as a resource.\n\nAn export returns 0. To fail, it sets an error with extism_error_set_buf_from_sz and returns 1, or calls\n[`hammer_fail`](#hammer_fail), which does not return.\n\nWhat a plugin needs from extism-pdk.h, none of it in a native build:\n\n- ExtismHandle: a block of Extism's memory, outside the module's own; 0 is no block.\n- EXTISM_EXPORTED_FUNCTION(name): declares an export, which Hammer calls by name.\n- extism_input_length(), extism_load_input(offset, to, n): the request's length in bytes, and n of its\n  bytes from offset on, copied to `to`.\n- extism_output_buf(from, n): sets the export's output to n bytes.\n- extism_error_set_buf_from_sz(message): sets the export's error, for it to return 1 after.\n- extism_length(handle), extism_load_from_handle(handle, offset, to, n), extism_free(handle): a handle's\n  length in bytes, n of its bytes copied to `to`, and freeing it. [`hammer_reply_read`](#hammer_reply_read) does all three for an\n  operation's reply; [`hammer_cache_read`](#hammer_cache_read) shows them.\n\nExports a plugin can provide, at most one of each: with two actions, the one `action` export tells them\napart by name, and so do the others. Each is also given \"locale\": the UI's BCP 47 tag, such as \"fr-CA\", or\nnull, for replying in the user's language. The manifest's and settings' words are translated by\nHammer itself, from the package's locales/\\<tag>.toml.\n\n```text\nexport  Renders every export format in the manifest. Input is JSON:\n        {\"format\": \"<id>\", \"projectName\": \"...\", \"language\": \"en\", \"topLevelAsChapters\": true,\n         \"chapters\": [{\"name\": \"...\", \"scenes\": [\"<markdown>\", ...], \"prose\": []}],\n         \"images\": [], \"coverImageId\": null, \"settings\": {\"<key>\": <value>, ...}}\n        A format whose manifest entry says `input = \"prose\"` gets each scene in `prose`\n        instead, as the host parsed it: an array of blocks per scene, each block with a \"type\"\n        of paragraph, blank, image, heading, list, quote, code, rule, or table. Text comes in\n        spans: {\"text\": \"...\", \"italic\": true}, with bold, strikethrough, code, and link\n        likewise left out when unset. hammer_json.h reads either form. Output is the file's\n        bytes, or with `output = \"archive\"`, {\"files\": [{\"path\": \"a.md\", \"text\": \"...\"},\n        {\"path\": \"b.bin\", \"content\": \"<base64>\"}, {\"path\": \"images/5.png\", \"image\": 5}]}, at\n        least one, which Hammer zips in order: each has exactly one of text, content, or image\n        (the id of one of \"images\", whose bytes Hammer writes), and a unique relative path with\n        `/` between non-empty segments, none `.` or `..`, and no `\\`. hammer_archive.h writes it.\n        A format whose manifest entry says `images = true` gets in \"images\" each project image\n        the story refers to whose file Hammer could read, sorted by id: {\"id\": 5, \"name\":\n        \"Map\", \"extension\": \"png\", \"mimeType\": \"image/png\", \"content\": \"<base64>\"}, with\n        \"mimeType\" application/octet-stream for an extension Hammer does not know, and\n        \"content\" for hammer_base64.h to decode. Its prose has a line holding only an image as\n        {\"type\": \"image\", \"id\": 5, \"name\": \"Map\"}, plus \"width\" (1 to 100, a percentage of the\n        text width) and \"align\" (\"left\" or \"right\") when the author laid it out, which\n        hammer_image_block_layout reads, and its markdown as ![image](hammer://image/5), or\n        with a layout ![image](hammer://image/5?w=50&align=left), which hammer_image.h reads;\n        either id is looked up in\n        \"images\". An image inside a line, or one whose file could not be read, is its name as\n        text, never a block. With `cover = true` as well, the cover is among them and\n        \"coverImageId\" is its id, or null when there is none. Other formats get [] and null,\n        and an image in prose as a paragraph of its name. An older Hammer leaves out \"images\"\n        and \"coverImageId\", so hammer_json_find returns 0: treat a missing key as [] or null.\n        Raise [limits] memory for images.\naction  Runs an action the manifest declares under [[actions]], from the menu of a screen in\n        its `places` (project, scene, note, entry, event). Input is JSON:\n        {\"action\": \"<name>\", \"project\": \"<name>\", \"settings\": {...}, \"input\": {...},\n         \"context\": {\"place\": \"scene\", \"id\": 12}, \"button\": null, \"changed\": null,\n         \"state\": null, \"resumed\": false}. \"context\" is the screen and the id of the item it\n        shows (null on the project's). The first call has no button, and \"input\" has a value for\n        each of the action's [[actions.field]]s. \"changed\" is the key of the on_change field whose\n        change made the call, which has no button either. Output is a reply object, every key optional:\n        {\"page\": {\"title\": \"...\", \"markdown\": \"...\", \"fields\": [...], \"buttons\": [...],\n        \"state\": ...}, \"message\": \"...\", \"errors\": {\"<field>\": \"...\"},\n        \"open\": {\"place\": \"entry\", \"id\": 12}}. A page is shown in the action's dialog; pressing\n        one of its buttons calls the action again with the button's id, the page's values as\n        \"input\", and the page's \"state\". A message is shown briefly. \"errors\" keep the user on\n        the page they were on, \"open\" ends the action and goes to an item, and a reply with none\n        of page, errors, or open, or no output at all, ends it, or, after a change call, leaves the\n        page as it was. hammer_action.h reads the request\n        and writes replies. Report progress on a long run with hammer_progress.\ncommand Answers one line of standard input to a command the manifest declares under\n        [[commands]]. Input is JSON: {\"command\": \"<name>\", \"args\": [...], \"settings\": {...},\n        \"line\": \"...\"}. Output, if any, is written as one line of standard output. The kit has no\n        helper for it: read the request with hammer_json.h.\ndiagnose Checks paragraphs the editor sends for a check the manifest declares under\n        [[diagnostics]]. Input is JSON: {\"diagnostics\": \"<name>\", \"paragraphs\": [\"...\", ...],\n        \"language\": \"en\" or null, \"settings\": {...}}, paragraphs as plain text. Output is\n        {\"diagnostics\": [{\"paragraph\": 0, \"start\": 4, \"end\": 11, \"message\": \"...\",\n        \"fixes\": [\"...\"]}]}, start and end being UTF-8 byte offsets into the paragraph. A fix is a\n        replacement, shown as itself, or {\"replacement\": \"\", \"label\": \"Remove “the”\"} where the\n        replacement alone would not say what it does. A diagnostic with \"severity\": \"suggestion\" is\n        something the user may want to change rather than a mistake. hammer_diagnose.h does both.\n```",
+   "items": [
+    {
+     "id": "HAMMER_API_VERSION",
+     "kind": "macro",
+     "signature": "#define HAMMER_API_VERSION 1",
+     "since": "1.0.0",
+     "doc": "The host API version this header targets; the manifest's `api` must match."
+    },
+    {
+     "id": "HAMMER_KIT_VERSION",
+     "kind": "macro",
+     "signature": "#define HAMMER_KIT_VERSION \"1.1.0\"",
+     "since": "1.0.0",
+     "doc": "The SDK release these headers are from, for a plugin that keeps a copy of them."
+    },
+    {
+     "id": "HAMMER_OUT_OF_MEMORY",
+     "kind": "macro",
+     "signature": "#define HAMMER_OUT_OF_MEMORY \"The plugin ran out of memory\"",
+     "since": "1.0.0",
+     "doc": "What [`hammer_must_alloc`](#hammer_must_alloc) reports; define it before including this header to say it for your plugin:\n\n```c\n#define HAMMER_OUT_OF_MEMORY \"The story is too long for a style report\"\n```"
+    },
+    {
+     "id": "hammer_progress",
+     "kind": "function",
+     "signature": "void hammer_progress(double fraction, const char *message);",
+     "since": "1.0.0",
+     "doc": "Reports how far an action has got: fraction from 0 to 1, sent to the thousandth, or negative when not\nknown, and a line saying what it is doing, or 0, cut short, between characters, when long. Hammer shows\nit while the action runs. When the user has stopped the run, the call does not return: the action ends\nthere. Does nothing outside an action or in a native build, and uses none of [`hammer_alloc`](#hammer_alloc)'s memory.\n\n```c\nhammer_progress((double)i / (double)scene_count, \"Reading scenes\");\n```"
+    },
+    {
+     "id": "hammer_alloc",
+     "kind": "function",
+     "signature": "void *hammer_alloc(uint64_t size);",
+     "since": "1.0.0",
+     "doc": "Scratch memory from the top of the module's linear memory, grown as needed, each block aligned to 8\nbytes. Nothing is freed on its own: call [`hammer_alloc_reset`](#hammer_alloc_reset)() at the start of each export to reuse it. A\nreset goes back to the last [`hammer_alloc_keep`](#hammer_alloc_keep), or to the start without one, and what was given out after\nthat is given out again. `hammer_alloc` returns 0 when the host's memory limit is reached. Natively the\nmemory is one block of 64 MiB, as much as a plugin gets by default."
+    },
+    {
+     "id": "hammer_alloc_reset",
+     "kind": "function",
+     "signature": "void hammer_alloc_reset(void);",
+     "group": "hammer_alloc",
+     "since": "1.0.0"
+    },
+    {
+     "id": "hammer_alloc_keep",
+     "kind": "function",
+     "signature": "void hammer_alloc_keep(void);",
+     "since": "1.0.0",
+     "doc": "Keeps everything [`hammer_alloc`](#hammer_alloc) has given out so far, for later calls: resets go back only to here.\nMemory kept is never reused, so keep what later calls need, such as a resource, early in a call."
+    },
+    {
+     "id": "hammer_fail",
+     "kind": "function",
+     "signature": "__attribute__((noreturn)) void hammer_fail(const char *message);",
+     "since": "1.0.0",
+     "doc": "Ends the call with message as its error, and does not return. Natively it prints\n\"`hammer_fail`: \\<message>\" to stderr and aborts."
+    },
+    {
+     "id": "hammer_must_alloc",
+     "kind": "function",
+     "signature": "void *hammer_must_alloc(uint64_t size);",
+     "since": "1.0.0",
+     "doc": "[`hammer_alloc`](#hammer_alloc), or [`hammer_fail`](#hammer_fail) with [`HAMMER_OUT_OF_MEMORY`](#HAMMER_OUT_OF_MEMORY). All the kit's own allocations use it (buffers, word\nlists, resources, replies, decoded paragraphs), so running out of memory in one ends the call."
+    },
+    {
+     "id": "hammer_resource_load",
+     "kind": "function",
+     "signature": "const char *hammer_resource_load(const char *name, uint64_t *length);",
+     "since": "1.0.0",
+     "doc": "Reads a file from the package's resources/ by its path there, such as \"words/en.txt\", into\n[`hammer_alloc`](#hammer_alloc)'s memory with a NUL after it, and sets \\*length. Returns 0 when the package has none by\nthat name, or it is empty. Hammer reads it from the package each time, so one used on every call is\nworth keeping with [`hammer_alloc_keep`](#hammer_alloc_keep). Natively, it reads from the directory in HAMMER_RESOURCES,\nwhich c/test.sh sets to the plugin's resources/."
+    },
+    {
+     "id": "hammer_resource_lines",
+     "kind": "function",
+     "signature": "const char **hammer_resource_lines(const char *name, uint64_t *count);",
+     "since": "1.0.0",
+     "doc": "A resource that is a list, such as a word list, read with [`hammer_resource_load`](#hammer_resource_load): its lines, each\ntrimmed of spaces, tabs, and a \\\\r, without blank lines and # comments, ending with a 0. Sets \\*count\nto how many. Returns 0 when the package has no such file, or it is empty. The lines and the list are in\n[`hammer_alloc`](#hammer_alloc)'s memory, so they last for this call unless kept.\n\n```c\nuint64_t count;\nconst char **fillers = hammer_resource_lines(\"en/filter-words.txt\", &count);\nif (fillers && hammer_word_in(text, word, fillers)) ...\n```"
+    },
+    {
+     "id": "HammerReply",
+     "kind": "type",
+     "signature": "typedef struct {\n  const char *json;\n  uint64_t json_length;\n  const unsigned char *body;\n  uint64_t body_length;\n} HammerReply;",
+     "since": "1.1.0",
+     "doc": "A dispatch reply: json_length bytes of JSON at json, {\"output\": ...} or {\"error\": ...}, then, for an\noperation whose descriptor (its entry in ops.list) says \"bytes\": \"output\", its bytes raw as the body,\nbody_length of them at body. body is 0 when the reply has none, as an error never does; an empty body is\nnot 0.",
+     "members": [
+      {
+       "name": "json",
+       "since": "1.1.0",
+       "doc": ""
+      },
+      {
+       "name": "json_length",
+       "since": "1.1.0",
+       "doc": ""
+      },
+      {
+       "name": "body",
+       "since": "1.1.0",
+       "doc": ""
+      },
+      {
+       "name": "body_length",
+       "since": "1.1.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "hammer_reply_split",
+     "kind": "function",
+     "signature": "static inline HammerReply hammer_reply_split(const char *message, uint64_t length);",
+     "since": "1.1.0",
+     "doc": "Splits a dispatch message of length bytes at its first 0x00 into its JSON, before it, and its body,\nafter it. JSON never holds a raw 0x00, so the first one ends it; without one there is no body. Both point\ninto message: it allocates nothing."
+    },
+    {
+     "id": "hammer_progress_report",
+     "kind": "function",
+     "signature": "extern void hammer_progress_report(ExtismHandle report);",
+     "since": "1.0.0",
+     "doc": "Raw progress report: a handle to {\"fraction\": 0.5, \"message\": \"...\"}, either key optional. Use\n[`hammer_progress`](#hammer_progress) instead."
+    },
+    {
+     "id": "hammer_resource",
+     "kind": "function",
+     "signature": "extern ExtismHandle hammer_resource(ExtismHandle name);",
+     "since": "1.0.0",
+     "doc": "Raw resource access: a handle to the resource the handle name names, or 0 when there is none. Use\n[`hammer_resource_load`](#hammer_resource_load) instead."
+    },
+    {
+     "id": "hammer_dispatch",
+     "kind": "function",
+     "signature": "extern ExtismHandle hammer_dispatch(ExtismHandle request);",
+     "since": "1.0.0",
+     "doc": "Raw dispatch: request is a handle to {\"operation\": \"\\<name>\", \"input\": {...}}, and the result one to the\nreply. Either may have a body: a 0x00 after the JSON, then raw bytes. Use [`hammer_call`](#hammer_call) or\n[`hammer_call_with_bytes`](#hammer_call_with_bytes) instead."
+    },
+    {
+     "id": "HAMMER_CACHE_MAX_KEY",
+     "kind": "macro",
+     "signature": "#define HAMMER_CACHE_MAX_KEY 1024",
+     "since": "1.0.0",
+     "doc": "The largest key and the largest value, in bytes, of the plugin's own cache, which Hammer keeps between\ncalls and runs. Keys and values are bytes. Hammer may drop any value at any time: it keeps the most\nrecently written, up to a total size, and clears them all when the plugin is installed again or\nuninstalled. Nothing in it is synced or backed up. A call still running on the old version during an\ninstall may write after the clear, so put a version in keys whose values' format may change."
+    },
+    {
+     "id": "HAMMER_CACHE_MAX_VALUE",
+     "kind": "macro",
+     "signature": "#define HAMMER_CACHE_MAX_VALUE (1024 * 1024)",
+     "group": "HAMMER_CACHE_MAX_KEY",
+     "since": "1.0.0"
+    },
+    {
+     "id": "hammer_cache_get",
+     "kind": "function",
+     "signature": "extern ExtismHandle hammer_cache_get(ExtismHandle key);",
+     "since": "1.0.0",
+     "doc": "Raw cache access: a handle to the key's value, or 0 when it has none. Use [`hammer_cache_read`](#hammer_cache_read) instead."
+    },
+    {
+     "id": "hammer_cache_set",
+     "kind": "function",
+     "signature": "extern void hammer_cache_set(ExtismHandle key, ExtismHandle value);",
+     "since": "1.0.0",
+     "doc": "Raw cache access: stores value under key, or removes the key when value is 0, as it is for an empty\nvalue. A key or value over its limit ends the call with an error. Use [`hammer_cache_write`](#hammer_cache_write) instead."
+    },
+    {
+     "id": "hammer_call",
+     "kind": "function",
+     "signature": "ExtismHandle hammer_call(const char *operation, const char *input_json);",
+     "since": "1.0.0",
+     "doc": "Runs a Hammer operation the manifest has permission for. input_json is the operation's input\nobject, e.g. {\"project\":\"My Novel\",\"id\":12}, copied as given, so it must be valid JSON. Returns a handle\nto the reply, for [`hammer_reply_read`](#hammer_reply_read), one of:\n\n```json\n{\"output\": {...}}\n{\"error\": {\"kind\": \"<kind>\", \"message\": \"...\"}}\n```\n\nThe kind is NotFound, InvalidInput, PermissionDenied, Unauthorized (the sync server rejected the stored\ncredentials), Busy (Hammer is busy with what the call needs, such as a project that is syncing; try again\nshortly), or Failed.\n\nAn operation whose descriptor says \"bytes\": \"output\", such as image.bytes, leaves \"content\" out of the\nJSON and sends it raw after a 0x00. Such an operation needs Hammer 4.1: check ops.list first in a plugin\nthat also runs on an older one, where it is NotFound."
+    },
+    {
+     "id": "hammer_call_with_bytes",
+     "kind": "function",
+     "signature": "ExtismHandle hammer_call_with_bytes(const char *operation, const char *input_json, const void *body, uint64_t length);",
+     "since": "1.1.0",
+     "doc": "Runs an operation whose descriptor says \"bytes\": \"input\", such as image.add.bytes: input_json leaves\nout \"content\", and length bytes at body follow it raw instead. Returns a handle to the reply, as\n[`hammer_call`](#hammer_call) does; for any other operation it is InvalidInput. Needs Hammer 4.1: check ops.list first in a\nplugin that also runs on an older one, which has none of these operations and answers any request with a\nbody as InvalidInput rather than NotFound."
+    },
+    {
+     "id": "hammer_reply_read",
+     "kind": "function",
+     "signature": "HammerReply hammer_reply_read(ExtismHandle reply);",
+     "since": "1.1.0",
+     "doc": "Reads a reply handle from [`hammer_call`](#hammer_call) or [`hammer_call_with_bytes`](#hammer_call_with_bytes) into [`hammer_must_alloc`](#hammer_must_alloc)'s memory, frees the\nhandle, and splits the reply with [`hammer_reply_split`](#hammer_reply_split). An operation whose descriptor says\n\"bytes\": \"output\", such as image.bytes, sends its bytes as the body.\n\n```c\nHammerReply reply = hammer_reply_read(hammer_call(\"image.bytes\", \"{\\\"project\\\":\\\"My Novel\\\",\\\"id\\\":3}\"));\nif (!reply.body) hammer_fail(\"Could not read the image\");\n```"
+    },
+    {
+     "id": "hammer_cache_read",
+     "kind": "function",
+     "signature": "ExtismHandle hammer_cache_read(const void *key, uint64_t key_length);",
+     "since": "1.0.0",
+     "doc": "A handle to the value cached under key, or 0 when there is none or the key is over [`HAMMER_CACHE_MAX_KEY`](#HAMMER_CACHE_MAX_KEY).\nFree it with extism_free.\n\n```c\nExtismHandle value = hammer_cache_read(\"names:1\", 7);\nif (value) {\n  uint64_t size = extism_length(value);\n  char *names = hammer_must_alloc(size);\n  extism_load_from_handle(value, 0, names, size);\n  extism_free(value);\n}\n```"
+    },
+    {
+     "id": "hammer_cache_write",
+     "kind": "function",
+     "signature": "int hammer_cache_write(const void *key, uint64_t key_length, const void *value, uint64_t length);",
+     "since": "1.0.0",
+     "doc": "Caches length bytes of value under key, returning 1; an empty value removes it. Returns 0, storing\nnothing, when either is over its limit."
+    }
+   ]
+  },
+  {
+   "name": "hammer_action.h",
+   "doc": "The `action` export's request and replies.\n\n```c\nHammerActionRequest request;\nif (!hammer_action_read(input, size, &request)) hammer_fail(\"Hammer sent a request this could not read\");\nint64_t count = hammer_input_int(&request, \"count\", 8);\n```\n\nStrings in the request are JSON string contents as sent, escapes and all, so they go back into JSON as\nthey are; [`hammer_json_unescape`](#hammer_json_unescape) decodes one for display. They point into the input, so allocate it after\n[`hammer_alloc_reset`](#hammer_alloc_reset) and keep it as long as the request is used. Every reply is written with one of the\nhammer_put\\_ writers below: a message, a document, a page of fields and buttons, errors, or an item to\nopen.\n\n```c\nHammerField fields[] = {{.type = HAMMER_FIELD_TEXT, .key = \"name\", .label = \"Name\", .required = 1}};\nHammerButton buttons[] = {{.id = \"back\", .label = \"Back\", .no_validate = 1},\n                          {.id = \"next\", .label = \"Next\", .primary = 1}};\nHammerPage page = {.title = \"Who?\", .fields = fields, .field_count = 1,\n                   .buttons = buttons, .button_count = 2, .state = \"{\\\"step\\\":2}\"};\nhammer_put_page(&out, &page, 0);\n```",
+   "items": [
+    {
+     "id": "HammerActionRequest",
+     "kind": "type",
+     "signature": "typedef struct {\n  HammerText action;\n  HammerText project;\n  HammerText place;\n  int64_t id;\n  int has_id;\n  HammerText button;\n  HammerText changed;\n  HammerText locale;\n  HammerText input;\n  HammerText settings;\n  HammerText state;\n  int resumed;\n} HammerActionRequest;",
+     "since": "1.0.0",
+     "doc": "An `action` request. input, settings, and state each hold a whole JSON value, for [`hammer_json_init`](#hammer_json_init) or the\n[`hammer_input`](#hammer_input) functions to read. Any [`HammerText`](#HammerText) whose data is 0 was not sent.",
+     "members": [
+      {
+       "name": "action",
+       "since": "1.0.0",
+       "doc": "The \\[\\[actions\\]\\] entry's name."
+      },
+      {
+       "name": "project",
+       "since": "1.0.0",
+       "doc": "The project's name."
+      },
+      {
+       "name": "place",
+       "since": "1.0.0",
+       "doc": "The screen it was run from: project, scene, note, entry, or event."
+      },
+      {
+       "name": "id",
+       "since": "1.0.0",
+       "doc": "The id of the item that screen shows, when has_id is set."
+      },
+      {
+       "name": "has_id",
+       "since": "1.0.0",
+       "doc": "Whether the screen shows an item; the project's does not."
+      },
+      {
+       "name": "button",
+       "since": "1.0.0",
+       "doc": "The id of the button pressed. data is 0 on the first call, which opens the action or runs the manifest's\n\\[\\[actions.field\\]\\] page, and on a change call."
+      },
+      {
+       "name": "changed",
+       "since": "1.0.0",
+       "doc": "The key of the on_change field whose change made this call, a change call; data is 0 for any other.\n[`HammerField`](#HammerField)'s on_change says what such a call is sent and may reply. Needs Hammer 4.1."
+      },
+      {
+       "name": "locale",
+       "since": "1.0.0",
+       "doc": "The UI's BCP 47 tag, for writing replies in the user's language; data is 0 when unknown."
+      },
+      {
+       "name": "input",
+       "since": "1.0.0",
+       "doc": "The input and settings objects' JSON: a value for each field of the page the user was on, and for\neach declared setting."
+      },
+      {
+       "name": "settings",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "state",
+       "since": "1.0.0",
+       "doc": "The last page's state: the JSON value it was written with. data is 0 on the first call, and after a\npage without one."
+      },
+      {
+       "name": "resumed",
+       "since": "1.0.0",
+       "doc": "Set on the first call after Hammer restored a run the user had left."
+      }
+     ]
+    },
+    {
+     "id": "hammer_action_read",
+     "kind": "function",
+     "signature": "static inline int hammer_action_read(const char *text, uint64_t length, HammerActionRequest *request);",
+     "since": "1.0.0",
+     "doc": "Reads the request in text; 0 when it is malformed or names no action or project."
+    },
+    {
+     "id": "hammer_text_is",
+     "kind": "function",
+     "signature": "static inline int hammer_text_is(HammerText text, const char *literal);",
+     "since": "1.0.0",
+     "doc": "Whether a request's string, such as its action, place, or button, is literal; 0 when it was not sent.\n\n```c\nif (hammer_text_is(request.button, \"next\")) ...\n```"
+    },
+    {
+     "id": "hammer_input",
+     "kind": "function",
+     "signature": "static inline int hammer_input(const HammerActionRequest *request, const char *key, HammerJson *json);",
+     "since": "1.0.0",
+     "doc": "Finds a field's value in the request's input, for hammer_json to read; 0 when it's not there.\n\n```c\nHammerJson json;\nif (hammer_input(&request, \"scenes\", &json) && hammer_json_enter_array(&json)) {\n  while (hammer_json_next_item(&json)) {\n    int64_t id = hammer_json_int(&json);\n    ...\n  }\n}\n```"
+    },
+    {
+     "id": "hammer_input_bool",
+     "kind": "function",
+     "signature": "static inline int hammer_input_bool(const HammerActionRequest *request, const char *key, int fallback);",
+     "since": "1.0.0",
+     "doc": "A bool field's value, or fallback when it is missing or of another type."
+    },
+    {
+     "id": "hammer_input_int",
+     "kind": "function",
+     "signature": "static inline int64_t hammer_input_int(const HammerActionRequest *request, const char *key, int64_t fallback);",
+     "since": "1.0.0",
+     "doc": "An int field's value, or fallback when it is missing or of another type."
+    },
+    {
+     "id": "hammer_input_string",
+     "kind": "function",
+     "signature": "static inline HammerText hammer_input_string(const HammerActionRequest *request, const char *key);",
+     "since": "1.0.0",
+     "doc": "A text or choice field's value as sent; data is 0 when it has none."
+    },
+    {
+     "id": "hammer_entity_read",
+     "kind": "function",
+     "signature": "static inline int hammer_entity_read(HammerJson *json, HammerText *kind, int64_t *id);",
+     "since": "1.0.0",
+     "doc": "Reads the value at json, moving past it, as an entity field's pick, {\"kind\":\"entry\",\"id\":12}: its kind\n(scene, note, entry, or event) and id, and 1. 0, zeroing both, for null, or anything else that is not a\npick. For a field with multiple, step through its list with [`hammer_json_enter_array`](#hammer_json_enter_array) and\n[`hammer_json_next_item`](#hammer_json_next_item), reading each with this."
+    },
+    {
+     "id": "hammer_input_entity",
+     "kind": "function",
+     "signature": "static inline int hammer_input_entity(const HammerActionRequest *request, const char *key, HammerText *kind, int64_t *id);",
+     "since": "1.0.0",
+     "doc": "A single entity field's pick: its kind and id, and 1; 0, zeroing both, when the field is null or not there.\n\n```c\nHammerText kind;\nint64_t id;\nif (hammer_input_entity(&request, \"who\", &kind, &id) && hammer_text_is(kind, \"entry\")) ...\n```"
+    },
+    {
+     "id": "HammerFile",
+     "kind": "type",
+     "signature": "typedef struct {\n  HammerText key;\n  HammerText name;\n  HammerText extension;\n  uint64_t size;\n} HammerFile;",
+     "since": "1.1.0",
+     "doc": "A file the user picked in a file field. key, the field's, name, without its directory, and extension,\nlowercase and without the dot (length 0 when it has none), are JSON string contents as sent; size is\nin bytes. [`hammer_file_bytes`](#hammer_file_bytes) reads the file's bytes.",
+     "members": [
+      {
+       "name": "key",
+       "since": "1.1.0",
+       "doc": ""
+      },
+      {
+       "name": "name",
+       "since": "1.1.0",
+       "doc": ""
+      },
+      {
+       "name": "extension",
+       "since": "1.1.0",
+       "doc": ""
+      },
+      {
+       "name": "size",
+       "since": "1.1.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "hammer_file_read",
+     "kind": "function",
+     "signature": "static inline int hammer_file_read(HammerJson *json, HammerFile *file);",
+     "since": "1.1.0",
+     "doc": "Reads the value at json, moving past it, as a file field's pick,\n{\"key\":\"book\",\"name\":\"Book.zip\",\"extension\":\"zip\",\"size\":3}, into \\*file, and returns 1. 0, zeroing \\*file,\nfor null, or anything else that is not a pick with all four keys."
+    },
+    {
+     "id": "hammer_input_file",
+     "kind": "function",
+     "signature": "static inline int hammer_input_file(const HammerActionRequest *request, const char *key, HammerFile *file);",
+     "since": "1.1.0",
+     "doc": "A file field's pick, and 1; 0, zeroing \\*file, when the field is null or not there."
+    },
+    {
+     "id": "hammer_put_file_input",
+     "kind": "function",
+     "signature": "static inline void hammer_put_file_input(HammerBuffer *out, const HammerFile *file);",
+     "since": "1.1.0",
+     "doc": "Appends the input action.file takes for a picked file, {\"key\":\"book\"}; [`hammer_file_bytes`](#hammer_file_bytes) is built on it."
+    },
+    {
+     "id": "hammer_file_bytes",
+     "kind": "function",
+     "signature": "static inline HammerReply hammer_file_bytes(const HammerFile *file);",
+     "since": "1.1.0",
+     "doc": "A picked file's bytes, through action.file: the reply's body, file->size bytes in [`hammer_alloc`](#hammer_alloc)'s memory,\nwhich Hammer has checked against the field's max_mib. Only the action call given the file can read it: the\nnext page, and a run restored with `keep`, start with file fields empty. In any other call, body is 0 and\njson holds the NotFound error. Needs no permission. The bytes and what is made of them are in memory at\nonce, so for large files raise the manifest's `[limits] memory` by about twice max_mib. Needs Hammer 4.1.\n\n```c\nHammerFile file;\nif (hammer_input_file(&request, \"book\", &file)) {\n  HammerReply bytes = hammer_file_bytes(&file);\n  if (!bytes.body) hammer_fail(\"Could not read the file\");\n  ...\n}\n```"
+    },
+    {
+     "id": "HammerFieldType",
+     "kind": "type",
+     "signature": "typedef enum {\n  HAMMER_FIELD_TEXT,\n  HAMMER_FIELD_BOOL,\n  HAMMER_FIELD_INT,\n  HAMMER_FIELD_CHOICE,\n  HAMMER_FIELD_SCENES,\n  HAMMER_FIELD_ENTITY,\n  HAMMER_FIELD_FILE,\n  HAMMER_FIELD_MARKDOWN\n} HammerFieldType;",
+     "since": "1.0.0",
+     "doc": "A field's type, which a reply writes as text, bool, int, choice, scenes, entity, file, or markdown.\n[`HammerField`](#HammerField) says what value each has.",
+     "members": [
+      {
+       "name": "HAMMER_FIELD_TEXT",
+       "since": "1.0.0",
+       "doc": "Text, in the editor its format picks."
+      },
+      {
+       "name": "HAMMER_FIELD_BOOL",
+       "since": "1.0.0",
+       "doc": "On or off."
+      },
+      {
+       "name": "HAMMER_FIELD_INT",
+       "since": "1.0.0",
+       "doc": "A whole number, within min and max."
+      },
+      {
+       "name": "HAMMER_FIELD_CHOICE",
+       "since": "1.0.0",
+       "doc": "One of its options."
+      },
+      {
+       "name": "HAMMER_FIELD_SCENES",
+       "since": "1.0.0",
+       "doc": "Scenes of the project, or one when single."
+      },
+      {
+       "name": "HAMMER_FIELD_ENTITY",
+       "since": "1.0.0",
+       "doc": "An item of the project, or several when multiple."
+      },
+      {
+       "name": "HAMMER_FIELD_FILE",
+       "since": "1.1.0",
+       "doc": "A file from the user's device. Needs Hammer 4.1: an older one refuses to install a plugin whose manifest\nhas a file field, and fails to show a page with one."
+      },
+      {
+       "name": "HAMMER_FIELD_MARKDOWN",
+       "since": "1.1.0",
+       "doc": "Markdown shown among the fields, such as a heading for a group of them, taking no input, so it is not in\nthe next request's. It has a key and markdown only. Needs Hammer 4.1, as a file field does."
+      }
+     ]
+    },
+    {
+     "id": "HammerTextFormat",
+     "kind": "type",
+     "signature": "typedef enum { HAMMER_TEXT_PLAIN, HAMMER_TEXT_RICH, HAMMER_TEXT_RICH_EXTENDED } HammerTextFormat;",
+     "since": "1.0.0",
+     "doc": "What edits a text field: an ordinary text field (HAMMER_TEXT_PLAIN), or the scene editor's, whose value is\nmarkdown, with its format bar (HAMMER_TEXT_RICH) or the extended one (HAMMER_TEXT_RICH_EXTENDED: highlight,\ntask lists, tables). A reply writes them as plain, rich, and rich-extended; plain, being 0, is left out.",
+     "members": [
+      {
+       "name": "HAMMER_TEXT_PLAIN",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "HAMMER_TEXT_RICH",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "HammerTextFormat",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "HAMMER_TEXT_PLAIN",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "HAMMER_TEXT_RICH",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "HAMMER_TEXT_RICH_EXTENDED",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "HammerOption",
+     "kind": "type",
+     "signature": "typedef struct {\n  const char *value;\n  const char *label;\n} HammerOption;",
+     "since": "1.0.0",
+     "doc": "An option of a choice field: value is what is sent back, and label what the user sees.",
+     "members": [
+      {
+       "name": "value",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "label",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "HammerField",
+     "kind": "type",
+     "signature": "typedef struct {\n  HammerFieldType type;\n  const char *key;\n  const char *label;\n  const char *hint;\n  int required;\n  const char *default_json;\n  int64_t min;\n  int64_t max;\n  int has_min;\n  int has_max;\n  const HammerOption *options;\n  uint32_t option_count;\n  HammerTextFormat format;\n  int multiline;\n  int single;\n  const char *const *kinds;\n  uint32_t kind_count;\n  const char *const *entry_types;\n  uint32_t entry_type_count;\n  const char *const *tags;\n  uint32_t tag_count;\n  int multiple;\n  const char *const *extensions;\n  uint32_t extension_count;\n  uint32_t max_mib;\n  const char *markdown;\n  int on_change;\n} HammerField;",
+     "since": "1.0.0",
+     "doc": "A field of a page. Its value comes back in the next request's input under key: a string for text and\nchoice, a bool, an integer, for scenes a list of scene ids (one id or null when single), for entity\none pick, {\"kind\":\"entry\",\"id\":12}, or null (a list of picks when multiple), and for file a file\nthat [`hammer_input_file`](#hammer_input_file) reads, or null. Members left 0 are left out, so a designated initializer names\nonly what it needs.\n\n```c\nstatic const char *const entries[] = {\"entry\"};\nstatic const char *const people[] = {\"person\"};\nHammerField who = {.type = HAMMER_FIELD_ENTITY, .key = \"who\", .label = \"Who\", .required = 1,\n                   .kinds = entries, .kind_count = 1, .entry_types = people, .entry_type_count = 1};\n```\n\nA markdown field heading a group, a choice that calls the action when it changes, and a file:\n\n```c\nstatic const HammerOption parts[] = {{\"noun\", \"Noun\"}, {\"verb\", \"Verb\"}};\nstatic const char *const books[] = {\"docx\", \"md\"};\nHammerField fields[] = {\n  {.type = HAMMER_FIELD_MARKDOWN, .key = \"grammar\", .markdown = \"### Grammar\"},\n  {.type = HAMMER_FIELD_CHOICE, .key = \"pos\", .label = \"Part of speech\", .options = parts,\n   .option_count = 2, .on_change = 1},\n  {.type = HAMMER_FIELD_FILE, .key = \"book\", .label = \"Manuscript\", .required = 1, .extensions = books,\n   .extension_count = 2, .max_mib = 16},\n};\n```",
+     "members": [
+      {
+       "name": "type",
+       "since": "1.0.0",
+       "doc": "What it asks for."
+      },
+      {
+       "name": "key",
+       "since": "1.0.0",
+       "doc": "Names the field in the next request's input, and in errors and changed; no two on a page may share one."
+      },
+      {
+       "name": "label",
+       "since": "1.0.0",
+       "doc": "What the user sees it called; 0 only for a markdown field, which has none."
+      },
+      {
+       "name": "hint",
+       "since": "1.0.0",
+       "doc": "A line of help shown under the field, or 0."
+      },
+      {
+       "name": "required",
+       "since": "1.0.0",
+       "doc": "Text must not be blank, scenes empty, or an entity or file unpicked; Hammer checks before calling."
+      },
+      {
+       "name": "default_json",
+       "since": "1.0.0",
+       "doc": "The initial value as JSON, such as \"true\", \"8\", \"\\\\\"elvish\\\\\"\", \"\\[3,4\\]\", or\n\"{\\\\\"kind\\\\\":\\\\\"entry\\\\\",\\\\\"id\\\\\":12}\", written as given, so it must be valid; 0 for the type's own: false,\nmin or 0, the first option, \"\", or none. A file field takes none."
+      },
+      {
+       "name": "min",
+       "since": "1.0.0",
+       "doc": "An int's bounds, each used when has_min or has_max is set."
+      },
+      {
+       "name": "max",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "has_min",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "has_max",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "options",
+       "since": "1.0.0",
+       "doc": "A choice's options, at least one."
+      },
+      {
+       "name": "option_count",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "format",
+       "since": "1.0.0",
+       "doc": "What edits a text field."
+      },
+      {
+       "name": "multiline",
+       "since": "1.0.0",
+       "doc": "A plain text field of several lines."
+      },
+      {
+       "name": "single",
+       "since": "1.0.0",
+       "doc": "Scenes as one scene instead of a list; only scenes read it."
+      },
+      {
+       "name": "kinds",
+       "since": "1.0.0",
+       "doc": "An entity's kinds of item: scene, note, entry, or event; all four when kind_count is 0."
+      },
+      {
+       "name": "kind_count",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "entry_types",
+       "since": "1.0.0",
+       "doc": "An entity's types of entry, with entry among its kinds: person, place, thing, event, or idea; any\nwhen entry_type_count is 0."
+      },
+      {
+       "name": "entry_type_count",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "tags",
+       "since": "1.0.0",
+       "doc": "Tags an entity's item needs one of; any item when tag_count is 0."
+      },
+      {
+       "name": "tag_count",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "multiple",
+       "since": "1.0.0",
+       "doc": "An entity as a list of picks instead of one; only an entity reads it, since scenes are a list unless\nsingle."
+      },
+      {
+       "name": "extensions",
+       "since": "1.1.0",
+       "doc": "A file's extensions, lowercase and without the dot, such as \"zip\"; any file when extension_count is 0."
+      },
+      {
+       "name": "extension_count",
+       "since": "1.1.0",
+       "doc": ""
+      },
+      {
+       "name": "max_mib",
+       "since": "1.1.0",
+       "doc": "The largest file a file field takes, in MiB, from 1 to [`HAMMER_FILE_MAX_MIB`](#HAMMER_FILE_MAX_MIB); 0 for\n[`HAMMER_FILE_DEFAULT_MIB`](#HAMMER_FILE_DEFAULT_MIB). Hammer refuses a file too large or of another extension when it is picked, saying\nwhy under the field. It also refuses one too large to read on the device, about 16 MiB on a typical\nAndroid phone, so keep the default for a plugin meant for phones."
+      },
+      {
+       "name": "markdown",
+       "since": "1.1.0",
+       "doc": "A markdown field's text; it must not be blank."
+      },
+      {
+       "name": "on_change",
+       "since": "1.1.0",
+       "doc": "Calls the action when the user changes the value, with changed set to the field's key, no button, the\npage's values as they stand, and its state. Only for a bool, choice, scenes, or entity field; Hammer\nrefuses it on any other. A field of several picks calls once, when its picker closes. Hammer checks\nnothing first, and the page takes no edits until the reply. A page in reply takes this one's place\nstarting from its own defaults, so pass back what was entered; a reply with no page, errors, or item to\nopen leaves the page as it was. Needs Hammer 4.1; an older one ignores it."
+      }
+     ]
+    },
+    {
+     "id": "HAMMER_FILE_DEFAULT_MIB",
+     "kind": "macro",
+     "signature": "#define HAMMER_FILE_DEFAULT_MIB 8",
+     "since": "1.1.0",
+     "doc": "The largest file a file field takes when its max_mib is 0, and the most max_mib may be, in MiB."
+    },
+    {
+     "id": "HAMMER_FILE_MAX_MIB",
+     "kind": "macro",
+     "signature": "#define HAMMER_FILE_MAX_MIB 32",
+     "group": "HAMMER_FILE_DEFAULT_MIB",
+     "since": "1.1.0"
+    },
+    {
+     "id": "HammerButton",
+     "kind": "type",
+     "signature": "typedef struct {\n  const char *id;\n  const char *label;\n  int primary;\n  int is_inline;\n  int no_validate;\n} HammerButton;",
+     "since": "1.0.0",
+     "doc": "A button of a page: pressing it calls the action again with id as \"button\", the page's values as\n\"input\", and its state as \"state\". label is what it says, and primary makes it stand out. One marked\nis_inline sits under the markdown, for acting on something in it; the rest sit in the dialog's footer.\nno_validate skips Hammer's checks of the fields, for one such as Back.",
+     "members": [
+      {
+       "name": "id",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "label",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "primary",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "is_inline",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "no_validate",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "HammerPage",
+     "kind": "type",
+     "signature": "typedef struct {\n  const char *title;\n  const char *markdown;\n  uint64_t markdown_length;\n  const HammerField *fields;\n  uint32_t field_count;\n  const HammerButton *buttons;\n  uint32_t button_count;\n  const char *state;\n  uint64_t state_length;\n} HammerPage;",
+     "since": "1.0.0",
+     "doc": "What the dialog shows; every member may be 0. title is the dialog's, the action's label when 0. markdown\nis shown above the fields, field_count of them at fields; buttons has button_count. markdown_length and\nstate_length are the lengths of markdown and state, or 0 for up to their NUL. state is any JSON value,\nwritten as given, so it must be valid, and handed back as the next request's state; Hammer never reads it,\nand fails a call whose state is over 1 MiB.",
+     "members": [
+      {
+       "name": "title",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "markdown",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "markdown_length",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "fields",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "field_count",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "buttons",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "button_count",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "state",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "state_length",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "HammerError",
+     "kind": "type",
+     "signature": "typedef struct {\n  const char *field;\n  const char *message;\n} HammerError;",
+     "since": "1.0.0",
+     "doc": "A message for one field, its key in field, or for the whole page with \"\" or 0, or the key of a markdown\nfield.",
+     "members": [
+      {
+       "name": "field",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "message",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "hammer_put_json_text",
+     "kind": "function",
+     "signature": "static inline void hammer_put_json_text(HammerBuffer *out, const char *text);",
+     "since": "1.0.0",
+     "doc": "Appends a NUL-terminated string as a JSON string. The reply writers below are built on this and the next\nfour."
+    },
+    {
+     "id": "hammer_put_json_texts",
+     "kind": "function",
+     "signature": "static inline void hammer_put_json_texts(HammerBuffer *out, const char *key, const char *const *texts, uint32_t count);",
+     "since": "1.0.0",
+     "doc": "Appends key as given, such as `,\"tags\":`, then count strings as a JSON list; nothing when count is 0."
+    },
+    {
+     "id": "hammer_put_field",
+     "kind": "function",
+     "signature": "static inline void hammer_put_field(HammerBuffer *out, const HammerField *field);",
+     "since": "1.0.0",
+     "doc": "Appends one field of a page, as a JSON object."
+    },
+    {
+     "id": "hammer_put_button",
+     "kind": "function",
+     "signature": "static inline void hammer_put_button(HammerBuffer *out, const HammerButton *button);",
+     "since": "1.0.0",
+     "doc": "Appends one button of a page, as a JSON object."
+    },
+    {
+     "id": "hammer_put_reply_end",
+     "kind": "function",
+     "signature": "static inline void hammer_put_reply_end(HammerBuffer *out, const char *message, int first);",
+     "since": "1.0.0",
+     "doc": "Writes the end of a reply: its message, if any, and the closing brace. first is set when nothing\ncame before it in the object."
+    },
+    {
+     "id": "hammer_put_page",
+     "kind": "function",
+     "signature": "static inline void hammer_put_page(HammerBuffer *out, const HammerPage *page, const char *message);",
+     "since": "1.0.0",
+     "doc": "Writes a reply showing page, with a message to show briefly (0 for none). Without a page, the action\nends, or, after a change call, leaves the page as it was."
+    },
+    {
+     "id": "hammer_put_message",
+     "kind": "function",
+     "signature": "static inline void hammer_put_message(HammerBuffer *out, const char *message);",
+     "since": "1.0.0",
+     "doc": "Writes a reply with no page, showing message briefly, that ends the action, or, after a change call,\nleaves the page as it was. With message 0 the reply is {}, which does so showing nothing."
+    },
+    {
+     "id": "hammer_put_document",
+     "kind": "function",
+     "signature": "static inline void hammer_put_document(HammerBuffer *out, const char *markdown, uint64_t length);",
+     "since": "1.0.0",
+     "doc": "Writes a reply showing length bytes of markdown, a report the user can copy or save as a note. It need not\nend with a NUL."
+    },
+    {
+     "id": "hammer_put_errors",
+     "kind": "function",
+     "signature": "static inline void hammer_put_errors(HammerBuffer *out, const HammerError *errors, uint32_t count, const char *message);",
+     "since": "1.0.0",
+     "doc": "Writes a reply that keeps the user on the page they were on, with what they entered and its state,\nshowing each error under its field and message briefly (0 for none). With no page to keep, the errors are\nshown briefly and the action ends. With no errors, it ends, or, after a change call, leaves the page as it\nwas.\n\n```c\nHammerError errors[] = {{.field = \"name\", .message = \"That name is taken\"}};\nhammer_put_errors(&out, errors, 1, 0);\n```"
+    },
+    {
+     "id": "hammer_put_open",
+     "kind": "function",
+     "signature": "static inline void hammer_put_open(HammerBuffer *out, const char *place, int64_t id, int has_id, const char *message);",
+     "since": "1.0.0",
+     "doc": "Writes a reply that ends the action and opens an item: place is project, scene, note, entry, or event,\nand id the item's, when has_id is set (never for project). message is shown briefly (0 for none)."
+    }
+   ]
+  },
+  {
+   "name": "hammer_archive.h",
+   "doc": "An archive exporter's reply. For a format whose manifest entry says `output = \"archive\"`, the `export`\nexport returns {\"files\": \\[{\"path\": \"story.md\", \"text\": \"...\"}, {\"path\": \"images/5.png\", \"image\": 5}\\]},\nand Hammer zips the files, in order, into the one export file. A file is text, bytes as base64\n\"content\", or an \"image\": the id of one of the request's \"images\", whose bytes Hammer writes itself, so\nthe reply carries none. Include it after hammer.h.\n\n```c\nHammerArchive archive = {0};\nhammer_archive_text(&archive, \"story.md\", story, story_length);\nhammer_archive_image(&archive, \"images/5.png\", 5); // an export image's \"id\"\nuint64_t length;\nconst char *reply = hammer_archive_finish(&archive, &length);\nextism_output_buf(reply, length);\n```\n\nA path is relative, with `/` between its segments: not empty, not starting with `/`, no `\\`, no empty\nsegment (so no `//` or trailing `/`), no `.` or `..` segment, and not a path already added. Adding a\nfile at any other path calls [`hammer_fail`](#hammer_fail) with a message naming it, as Hammer would refuse the reply.\nA path is NUL-terminated while text and base64 take a length, so a path made from [`hammer_json_string`](#hammer_json_string)'s\nraw contents must be copied and terminated first.\nLike a [`HammerBuffer`](#HammerBuffer), an archive lives in [`hammer_alloc`](#hammer_alloc)'s memory, so one kept between exports must be\nzeroed before reuse.",
+   "items": [
+    {
+     "id": "HammerArchive",
+     "kind": "type",
+     "signature": "typedef struct {\n  HammerBuffer json;\n  HammerBuffer paths;\n  int finished;\n} HammerArchive;",
+     "since": "1.0.0",
+     "doc": "An archive being built. A zeroed one, (`HammerArchive`){0}, is empty and ready for files. A path given to the\nfunctions below must keep the rules at the top of this header, or they call [`hammer_fail`](#hammer_fail).",
+     "members": [
+      {
+       "name": "json",
+       "since": "1.0.0",
+       "doc": "The reply so far: empty until a file is added."
+      },
+      {
+       "name": "paths",
+       "since": "1.0.0",
+       "doc": "Each path added, as its length's 8 bytes and then its own, for refusing one added twice."
+      },
+      {
+       "name": "finished",
+       "since": "1.0.0",
+       "doc": "Set by [`hammer_archive_finish`](#hammer_archive_finish), after which adding a file calls [`hammer_fail`](#hammer_fail)."
+      }
+     ]
+    },
+    {
+     "id": "hammer_archive_path_error",
+     "kind": "function",
+     "signature": "static inline const char *hammer_archive_path_error(const char *path, uint64_t length);",
+     "since": "1.0.0",
+     "doc": "The rule `length` bytes of path break, such as \"has an empty segment\", or 0 when they break none.\nWhether the path was added already is [`hammer_archive_has`](#hammer_archive_has)'s to say."
+    },
+    {
+     "id": "hammer_archive_has",
+     "kind": "function",
+     "signature": "static inline int hammer_archive_has(const HammerArchive *archive, const char *path, uint64_t length);",
+     "since": "1.0.0",
+     "doc": "Whether the archive has a file at `length` bytes of path already."
+    },
+    {
+     "id": "hammer_archive_start",
+     "kind": "function",
+     "signature": "static inline void hammer_archive_start(HammerArchive *archive, const char *path, const char *key);",
+     "since": "1.0.0",
+     "doc": "Checks path, calling [`hammer_fail`](#hammer_fail) when it breaks a rule or was added already, and writes the file's entry\nup to the value of `key`."
+    },
+    {
+     "id": "hammer_archive_text",
+     "kind": "function",
+     "signature": "static inline void hammer_archive_text(HammerArchive *archive, const char *path, const char *text, uint64_t length);",
+     "since": "1.0.0",
+     "doc": "Adds `length` bytes of UTF-8 text as the file at path."
+    },
+    {
+     "id": "hammer_archive_bytes",
+     "kind": "function",
+     "signature": "static inline void hammer_archive_bytes(HammerArchive *archive, const char *path, const unsigned char *bytes,\n                                        uint64_t length);",
+     "since": "1.0.0",
+     "doc": "Adds `length` bytes as the file at path, encoded as base64."
+    },
+    {
+     "id": "hammer_archive_base64",
+     "kind": "function",
+     "signature": "static inline void hammer_archive_base64(HammerArchive *archive, const char *path, const char *text,\n                                         uint64_t length);",
+     "since": "1.0.0",
+     "doc": "Adds the file at path whose bytes `length` characters of standard padded base64 hold, written as they\nare, for base64 a plugin built or read from a resource. Hammer fails the export when they are not\nbase64."
+    },
+    {
+     "id": "hammer_archive_image",
+     "kind": "function",
+     "signature": "static inline void hammer_archive_image(HammerArchive *archive, const char *path, int32_t id);",
+     "since": "1.0.0",
+     "doc": "Adds image `id` of the request's \"images\" as the file at path. Hammer writes its bytes, so the reply\ncarries none; an id it did not send fails the export."
+    },
+    {
+     "id": "hammer_archive_finish",
+     "kind": "function",
+     "signature": "static inline const char *hammer_archive_finish(HammerArchive *archive, uint64_t *length);",
+     "since": "1.0.0",
+     "doc": "Ends the reply, once every file is added, and returns it for extism_output_buf, setting \\*length; a\nsecond call returns it again. Calls [`hammer_fail`](#hammer_fail) when no file was added, as does adding one after it."
+    }
+   ]
+  },
+  {
+   "name": "hammer_base64.h",
+   "doc": "Base64 for Hammer plugins, needing no allocation: the standard alphabet with padding (RFC 4648\nsection 4), as an export's images and an archive's files carry their bytes. Hammer's base64 has\nnothing JSON escapes, so a string's raw contents from [`hammer_json_string`](#hammer_json_string) decode as they are.\n\n```c\nconst char *raw; uint64_t raw_length, size;\nhammer_json_string(&json, &raw, &raw_length);\nunsigned char *bytes = hammer_must_alloc(hammer_base64_size(raw_length));\nif (!hammer_base64_decode(raw, raw_length, bytes, &size)) hammer_fail(\"An image was not base64\");\n```\n\nThe bytes are never longer than the text and are written behind what has been read, so `out` may be\nthe text itself, decoding it in place, when the text is the plugin's own copy of its input. A decode\nthat fails partway leaves that text partly overwritten.",
+   "items": [
+    {
+     "id": "hammer_base64_size",
+     "kind": "function",
+     "signature": "static inline uint64_t hammer_base64_size(uint64_t length);",
+     "since": "1.0.0",
+     "doc": "At most how many bytes `length` characters of base64 decode to; it cannot overflow."
+    },
+    {
+     "id": "hammer_base64_value",
+     "kind": "function",
+     "signature": "static inline int hammer_base64_value(char c);",
+     "since": "1.0.0",
+     "doc": "A character's six bits, or -1 for one outside the alphabet; [`hammer_base64_decode`](#hammer_base64_decode) is built on it."
+    },
+    {
+     "id": "hammer_base64_decode",
+     "kind": "function",
+     "signature": "static inline int hammer_base64_decode(const char *text, uint64_t length, unsigned char *out, uint64_t *size);",
+     "since": "1.0.0",
+     "doc": "Decodes `length` characters of base64 into `out`, which needs [`hammer_base64_size`](#hammer_base64_size)(length) bytes, and\nsets \\*size to how many it wrote. Returns 0 for text that is not base64: a character outside the\nalphabet, padding anywhere but the end, more than two `=` or too few to fill the last group of four,\nor a last group of one character. Padding may be left out altogether."
+    },
+    {
+     "id": "hammer_base64_encoded_size",
+     "kind": "function",
+     "signature": "static inline uint64_t hammer_base64_encoded_size(uint64_t length);",
+     "since": "1.0.0",
+     "doc": "How many characters [`hammer_base64_encode`](#hammer_base64_encode) writes for `length` bytes."
+    },
+    {
+     "id": "hammer_base64_encode",
+     "kind": "function",
+     "signature": "static inline void hammer_base64_encode(const unsigned char *bytes, uint64_t length, char *out);",
+     "since": "1.0.0",
+     "doc": "Encodes `length` bytes as base64 with padding into `out`, which needs [`hammer_base64_encoded_size`](#hammer_base64_encoded_size)(length)\ncharacters; no 0 follows them."
+    }
+   ]
+  },
+  {
+   "name": "hammer_diagnose.h",
+   "doc": "A `diagnose` export for checks the manifest declares under \\[\\[diagnostics\\]\\]: the kit reads the\nrequest and writes the reply, and the plugin defines two functions, [`hammer_diagnose_begin`](#hammer_diagnose_begin) and\n[`hammer_diagnose_paragraph`](#hammer_diagnose_paragraph), declared below.\n\nInclude it after hammer.h. In the file that defines HAMMER_IMPLEMENTATION, it defines the export, which\nresets [`hammer_alloc`](#hammer_alloc)'s memory, reads the input, and calls [`hammer_diagnose_run`](#hammer_diagnose_run).",
+   "items": [
+    {
+     "id": "HammerDiagnoseRequest",
+     "kind": "type",
+     "signature": "typedef struct {\n  HammerText name;\n  HammerText language;\n  HammerText settings;\n  HammerText locale;\n  HammerText project;\n} HammerDiagnoseRequest;",
+     "since": "1.0.0",
+     "doc": "A `diagnose` request without its paragraphs, which [`hammer_diagnose_paragraph`](#hammer_diagnose_paragraph) is given one at a time.",
+     "members": [
+      {
+       "name": "name",
+       "since": "1.0.0",
+       "doc": "The \\[\\[diagnostics\\]\\] entry's name, for telling several apart."
+      },
+      {
+       "name": "language",
+       "since": "1.0.0",
+       "doc": "The project's language as sent, such as \"en\" or \"en-US\"; data is 0 when Hammer has none."
+      },
+      {
+       "name": "settings",
+       "since": "1.0.0",
+       "doc": "The settings object's JSON; data is 0 when there is none."
+      },
+      {
+       "name": "locale",
+       "since": "1.0.0",
+       "doc": "The UI's BCP 47 tag, for writing messages in the user's language; data is 0 when unknown. Not the\nproject's language, which is what the text is written in."
+      },
+      {
+       "name": "project",
+       "since": "1.0.0",
+       "doc": "The name of the project the text belongs to, for operations such as entry.list; data is 0 when\nHammer sent none."
+      }
+     ]
+    },
+    {
+     "id": "HammerFix",
+     "kind": "type",
+     "signature": "typedef struct {\n  const char *replacement;\n  uint64_t length;\n  const char *label;\n} HammerFix;",
+     "since": "1.0.0",
+     "doc": "A fix: length bytes of replacement text for the diagnostic's range, shown as itself, or as label,\nNUL-terminated, when given. Give a label when the replacement alone would not say what the fix does, such as\nan empty one that removes a word.",
+     "members": [
+      {
+       "name": "replacement",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "length",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "label",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "hammer_diagnose_begin",
+     "kind": "function",
+     "signature": "int hammer_diagnose_begin(const HammerDiagnoseRequest *request);",
+     "since": "1.0.0",
+     "doc": "The plugin defines this. Called once per request, before any paragraph, to read the settings and language;\nreturns 0 to report nothing, say for a language it doesn't check. Not called for a request without the\n\"paragraphs\" key.\n\n```c\nint hammer_diagnose_begin(const HammerDiagnoseRequest *request) {\n  long_sentence_words = hammer_setting_int(request, \"longSentenceWords\", 40);\n  return hammer_language_is(request, \"en\");\n}\n```"
+    },
+    {
+     "id": "hammer_diagnose_paragraph",
+     "kind": "function",
+     "signature": "void hammer_diagnose_paragraph(HammerText paragraph);",
+     "since": "1.0.0",
+     "doc": "The plugin defines this. Called for each paragraph, as plain UTF-8 decoded from the JSON into\n[`hammer_must_alloc`](#hammer_must_alloc)'s memory, to report what it finds: a mistake with [`hammer_report`](#hammer_report), or something the user\nmay want to change with [`hammer_suggest`](#hammer_suggest)."
+    },
+    {
+     "id": "hammer_report",
+     "kind": "function",
+     "signature": "void hammer_report(uint64_t start, uint64_t end, const char *message, const HammerFix *fixes, uint32_t fix_count);",
+     "since": "1.0.0",
+     "doc": "Reports bytes \\[start, end) of the current paragraph with a NUL-terminated message and fix_count fixes, 0\nfor none: a mistake, with a wavy underline. Call it only from [`hammer_diagnose_paragraph`](#hammer_diagnose_paragraph). The strings are\ncopied at once, so they need not outlive the call."
+    },
+    {
+     "id": "hammer_suggest",
+     "kind": "function",
+     "signature": "void hammer_suggest(uint64_t start, uint64_t end, const char *message, const HammerFix *fixes, uint32_t fix_count);",
+     "since": "1.0.0",
+     "doc": "As [`hammer_report`](#hammer_report), for something the user may want to change: a quieter, dotted underline. The reply gives\nit \"severity\": \"suggestion\"."
+    },
+    {
+     "id": "hammer_report_fix",
+     "kind": "function",
+     "signature": "static inline void hammer_report_fix(uint64_t start, uint64_t end, const char *message, const char *replacement,\n                                     uint64_t length);",
+     "since": "1.0.0",
+     "doc": "[`hammer_report`](#hammer_report) with one plain fix of length bytes, or none when replacement is 0.\n\n```c\nhammer_report_fix(a.start, b.end, \"Repeated word\", text.data + a.start, hammer_word_length(a));\n```"
+    },
+    {
+     "id": "hammer_suggest_fix",
+     "kind": "function",
+     "signature": "static inline void hammer_suggest_fix(uint64_t start, uint64_t end, const char *message, const char *replacement,\n                                      uint64_t length);",
+     "since": "1.0.0",
+     "doc": "[`hammer_suggest`](#hammer_suggest) with one plain fix of length bytes, or none when replacement is 0."
+    },
+    {
+     "id": "hammer_diagnose_run",
+     "kind": "function",
+     "signature": "const char *hammer_diagnose_run(const char *input, uint64_t size, uint64_t *reply_length);",
+     "since": "1.0.0",
+     "doc": "Reads a request and returns the reply, {\"diagnostics\": \\[...\\]}, in [`hammer_alloc`](#hammer_alloc)'s memory, setting\n\\*reply_length; a malformed request calls [`hammer_fail`](#hammer_fail). The export and hammer_test.h's [`HAMMER_EXPECT`](#HAMMER_EXPECT) call it.\nCall [`hammer_alloc_reset`](#hammer_alloc_reset)() first, keeping input out of [`hammer_alloc`](#hammer_alloc)'s memory or allocated after the reset."
+    },
+    {
+     "id": "hammer_setting",
+     "kind": "function",
+     "signature": "static inline int hammer_setting(const HammerDiagnoseRequest *request, const char *key, HammerJson *json);",
+     "since": "1.0.0",
+     "doc": "Finds a setting's value in the request, for hammer_json to read; 0 when it's not there."
+    },
+    {
+     "id": "hammer_setting_bool",
+     "kind": "function",
+     "signature": "static inline int hammer_setting_bool(const HammerDiagnoseRequest *request, const char *key, int fallback);",
+     "since": "1.0.0",
+     "doc": "A bool setting's value, or fallback when it is missing or of another type."
+    },
+    {
+     "id": "hammer_setting_int",
+     "kind": "function",
+     "signature": "static inline int64_t hammer_setting_int(const HammerDiagnoseRequest *request, const char *key, int64_t fallback);",
+     "since": "1.0.0",
+     "doc": "An int setting's value, or fallback when it is missing or of another type."
+    },
+    {
+     "id": "hammer_language_is",
+     "kind": "function",
+     "signature": "static inline int hammer_language_is(const HammerDiagnoseRequest *request, const char *code);",
+     "since": "1.0.0",
+     "doc": "Whether the request's language is `code` (\"en\"), with or without a region (\"en-US\", \"en_GB\"), ignoring the\nlanguage's case; code must be lower case."
+    }
+   ]
+  },
+  {
+   "name": "hammer_image.h",
+   "doc": "Image references in Markdown, needing no allocation, and an image's bytes read and written raw.\nHammer shows a project image as `![image](hammer://image/<id>)`, or with the destination in angle\nbrackets, `<hammer://image/<id>>`; the alt text means nothing. An export with `images = true` looks the id\nup in its request's \"images\"; anything else gets an image's bytes with [`hammer_image_bytes`](#hammer_image_bytes), or as base64 with\nimage.get. A reference may carry the image's layout after a `?`, `hammer://image/<id>?w=50&align=left`,\nwhich [`hammer_image_layout`](#hammer_image_layout) reads, and an export's prose block for an image carries it as \"width\" and\n\"align\", which [`hammer_image_block_layout`](#hammer_image_block_layout) reads.\n\n```c\nuint64_t at = 0;\nint32_t id;\nwhile ((id = hammer_next_image_id(markdown, &at)) >= 0) ...\n```",
+   "items": [
+    {
+     "id": "HAMMER_IMAGE_PREFIX",
+     "kind": "macro",
+     "signature": "#define HAMMER_IMAGE_PREFIX \"hammer://image/\"",
+     "since": "1.0.0",
+     "doc": "What every image reference starts with, and its length in bytes."
+    },
+    {
+     "id": "HAMMER_IMAGE_PREFIX_LENGTH",
+     "kind": "macro",
+     "signature": "#define HAMMER_IMAGE_PREFIX_LENGTH (sizeof HAMMER_IMAGE_PREFIX - 1)",
+     "group": "HAMMER_IMAGE_PREFIX",
+     "since": "1.0.0"
+    },
+    {
+     "id": "hammer_image_word_byte",
+     "kind": "function",
+     "signature": "static inline int hammer_image_word_byte(unsigned char c);",
+     "since": "1.0.0",
+     "doc": "Whether c is an ASCII letter, a digit, or `_`."
+    },
+    {
+     "id": "hammer_image_prefix_at",
+     "kind": "function",
+     "signature": "static inline int hammer_image_prefix_at(HammerText text, uint64_t i);",
+     "since": "1.0.0",
+     "doc": "Whether `hammer://image/` starts at byte i; freestanding builds have no memcmp."
+    },
+    {
+     "id": "hammer_image_digits",
+     "kind": "function",
+     "signature": "static inline int32_t hammer_image_digits(HammerText text, uint64_t start, uint64_t end);",
+     "since": "1.0.0",
+     "doc": "The id in the digits \\[start, end) of a text, or -1 when they are none or too many for an int32_t."
+    },
+    {
+     "id": "hammer_image_split",
+     "kind": "function",
+     "signature": "static inline int hammer_image_split(HammerText reference, int32_t *id, uint64_t *settings, uint64_t *end);",
+     "since": "1.0.0",
+     "doc": "Where a reference's id and its settings (what follows the `?`) are, as byte offsets into it: sets \\*id,\n\\*settings to where the settings start, or to the end of the digits when there are none, and \\*end to the\nend of the destination. 0 when it names no image, as [`hammer_image_id`](#hammer_image_id) says."
+    },
+    {
+     "id": "hammer_image_id",
+     "kind": "function",
+     "signature": "static inline int32_t hammer_image_id(HammerText reference);",
+     "since": "1.0.0",
+     "doc": "The image id a reference names: `hammer://image/3`, or `<hammer://image/3>`, is 3, and so is\n`hammer://image/3?w=50&align=left`, whose settings follow the id. -1 for anything else, such as another\nscheme, an id that is empty, not all ASCII digits, or too large for an int32_t, or settings holding\nanything but ASCII letters, digits, `=`, and `&`."
+    },
+    {
+     "id": "HAMMER_IMAGE_ALIGN_CENTER",
+     "kind": "macro",
+     "signature": "#define HAMMER_IMAGE_ALIGN_CENTER 0",
+     "since": "1.0.0",
+     "doc": "The side an image sits against, for [`HammerImageLayout`](#HammerImageLayout): CENTER is neither."
+    },
+    {
+     "id": "HAMMER_IMAGE_ALIGN_LEFT",
+     "kind": "macro",
+     "signature": "#define HAMMER_IMAGE_ALIGN_LEFT 1",
+     "group": "HAMMER_IMAGE_ALIGN_CENTER",
+     "since": "1.0.0"
+    },
+    {
+     "id": "HAMMER_IMAGE_ALIGN_RIGHT",
+     "kind": "macro",
+     "signature": "#define HAMMER_IMAGE_ALIGN_RIGHT 2",
+     "group": "HAMMER_IMAGE_ALIGN_CENTER",
+     "since": "1.0.0"
+    },
+    {
+     "id": "HammerImageLayout",
+     "kind": "type",
+     "signature": "typedef struct {\n  int32_t width_percent;\n  int align;\n} HammerImageLayout;",
+     "since": "1.0.0",
+     "doc": "How an image is laid out on its line. The default layout is all zeros.",
+     "members": [
+      {
+       "name": "width_percent",
+       "since": "1.0.0",
+       "doc": "Its width, 1 to 100 percent of the text width, or 0 for the default (70%)."
+      },
+      {
+       "name": "align",
+       "since": "1.0.0",
+       "doc": "The side it sits against.\nHAMMER_IMAGE_ALIGN\\_\\*, where CENTER is the default"
+      }
+     ]
+    },
+    {
+     "id": "hammer_image_text_is",
+     "kind": "function",
+     "signature": "static inline int hammer_image_text_is(const char *data, uint64_t length, const char *literal);",
+     "since": "1.0.0",
+     "doc": "Whether length bytes of data are `literal`, which must be lower case, ignoring the ASCII case of data."
+    },
+    {
+     "id": "hammer_image_align",
+     "kind": "function",
+     "signature": "static inline int hammer_image_align(const char *data, uint64_t length);",
+     "since": "1.0.0",
+     "doc": "The HAMMER_IMAGE_ALIGN\\_\\* that length bytes of data name: `left`, `right`, or CENTER for anything else."
+    },
+    {
+     "id": "hammer_image_layout",
+     "kind": "function",
+     "signature": "static inline HammerImageLayout hammer_image_layout(HammerText reference);",
+     "since": "1.0.0",
+     "doc": "The layout a reference carries, `w` as a percentage from 1 to 100 and `align` as `left` or `right`, keys\nand values in any ASCII case. A setting Hammer does not know, or a value out of range, is left at its\ndefault, as is the layout of anything [`hammer_image_id`](#hammer_image_id) reads no image from.\n\n```c\nHammerImageLayout layout = hammer_image_layout((HammerText){\"hammer://image/3?w=50&align=left\", 32});\n// layout.width_percent == 50, layout.align == HAMMER_IMAGE_ALIGN_LEFT\n```"
+    },
+    {
+     "id": "hammer_image_block_layout",
+     "kind": "function",
+     "signature": "static inline HammerImageLayout hammer_image_block_layout(const char *block, uint64_t length);",
+     "since": "1.0.0",
+     "doc": "The layout of an export's prose block, `{\"type\":\"image\",\"id\":5,\"name\":\"Map\",\"width\":50,\"align\":\"left\"}`:\nHammer writes \"width\", 1 to 100 percent of the text width, and \"align\", \"left\" or \"right\", each only\nwhen the author set one, so either can be missing. A missing key, a value out of range, and any other\nblock give the default."
+    },
+    {
+     "id": "hammer_next_image_id",
+     "kind": "function",
+     "signature": "static inline int32_t hammer_next_image_id(HammerText text, uint64_t *at);",
+     "since": "1.0.0",
+     "doc": "The next image id a Markdown text refers to from byte \\*at on, moving \\*at past it; -1, with \\*at at the\ntext's end, when there are no more. Start with \\*at at 0. It finds them in images, angle-bracket\ndestinations, reference definitions (`[map]: hammer://image/3`), and code alike, as Hammer counts them, in\norder and once for each time they appear. A reference is `hammer://image/` and its digits where no letter,\ndigit, `_`, `+`, `.`, or `-` comes just before it and no letter, digit, or `_` just after, so\n`hammer://image/12x` names none. An id too large for an int32_t names none either. A layout after the id\nchanges nothing."
+    },
+    {
+     "id": "hammer_image_put_string",
+     "kind": "function",
+     "signature": "static inline void hammer_image_put_string(HammerBuffer *out, const char *key, HammerText value);",
+     "since": "1.1.0",
+     "doc": "Appends key as given, such as `{\"project\":`, then value in quotes as it is, so value must already be JSON\nstring contents, escapes and all, as a request's strings are. The input writers below are built on it."
+    },
+    {
+     "id": "hammer_put_image_bytes_input",
+     "kind": "function",
+     "signature": "static inline void hammer_put_image_bytes_input(HammerBuffer *out, HammerText project, int64_t id);",
+     "since": "1.1.0",
+     "doc": "Appends image.bytes's input, {\"project\":\"Storm\",\"id\":3}."
+    },
+    {
+     "id": "hammer_put_image_add_input",
+     "kind": "function",
+     "signature": "static inline void hammer_put_image_add_input(HammerBuffer *out, HammerText project, HammerText name, HammerText extension);",
+     "since": "1.1.0",
+     "doc": "Appends image.add.bytes's input, without \"content\", {\"project\":\"Storm\",\"name\":\"Map\",\"extension\":\"png\"}."
+    },
+    {
+     "id": "hammer_put_image_replace_input",
+     "kind": "function",
+     "signature": "static inline void hammer_put_image_replace_input(HammerBuffer *out, HammerText project, int64_t id, HammerText extension);",
+     "since": "1.1.0",
+     "doc": "Appends image.replace.bytes's input, without \"content\", {\"project\":\"Storm\",\"id\":3,\"extension\":\"png\"}."
+    },
+    {
+     "id": "hammer_image_bytes",
+     "kind": "function",
+     "signature": "static inline HammerReply hammer_image_bytes(HammerText project, int64_t id);",
+     "since": "1.1.0",
+     "doc": "Image id's bytes, through image.bytes: the reply's body, in [`hammer_alloc`](#hammer_alloc)'s memory. When the call\nfails, body is 0 and json holds the error. project is JSON string contents, escapes and all, so a\nrequest's goes in as it is. Needs the permission image.bytes or content:read, and Hammer 4.1: check\nops.list first in a plugin that also runs on an older one, where this is NotFound.\n\n```c\nHammerReply image = hammer_image_bytes(request.project, 3);\nif (!image.body) hammer_fail(\"Could not read the image\");\n```"
+    },
+    {
+     "id": "hammer_image_add_bytes",
+     "kind": "function",
+     "signature": "static inline ExtismHandle hammer_image_add_bytes(HammerText project, HammerText name, HammerText extension,\n                                                  const void *bytes, uint64_t length);",
+     "since": "1.1.0",
+     "doc": "Adds an image to the project from length bytes, through image.add.bytes. extension is jpg, jpeg,\npng, webp, or svg, and must match the bytes. The strings are JSON string contents, as [`hammer_image_bytes`](#hammer_image_bytes)\ntakes. Returns a handle to the reply, as [`hammer_call`](#hammer_call) does, whose output is the new image,\n{\"id\":9,\"name\":\"Map\",\"extension\":\"png\",\"inUse\":false}. Needs the permission image.add.bytes or\ncontent:write, and Hammer 4.1: check ops.list first in a plugin that also runs on an older one, where\nthis is InvalidInput."
+    },
+    {
+     "id": "hammer_image_replace_bytes",
+     "kind": "function",
+     "signature": "static inline ExtismHandle hammer_image_replace_bytes(HammerText project, int64_t id, HammerText extension,\n                                                      const void *bytes, uint64_t length);",
+     "since": "1.1.0",
+     "doc": "Replaces image id's bytes with length bytes, keeping its id, through image.replace.bytes. extension\nmay differ from the image's current one. Takes its strings and returns a handle to the reply as\n[`hammer_image_add_bytes`](#hammer_image_add_bytes) does. Needs the permission image.replace.bytes or content:write, and Hammer 4.1:\ncheck ops.list first in a plugin that also runs on an older one, where this is InvalidInput."
+    }
+   ]
+  },
+  {
+   "name": "hammer_json.h",
+   "doc": "A small JSON reader for Hammer plugins: walks a JSON document in place, without allocating. Strings come\nback as their raw contents, escapes included, as pointers into the document.\n\n```c\nHammerJson json;\nhammer_json_init(&json, text, length);\nconst char *key; uint64_t key_length;\nif (hammer_json_enter_object(&json)) {\n  while (hammer_json_next_key(&json, &key, &key_length)) {\n    if (hammer_json_key_is(key, key_length, \"name\")) { ...read the value... }\n    else hammer_json_skip(&json);\n  }\n}\n```\n\nEvery value must be read or skipped before moving on. A malformed document sets `error`, after which\nevery read but [`hammer_json_int`](#hammer_json_int)'s gives nothing, so check it once at the end. To read ahead or go back,\ncopy a [`HammerJson`](#HammerJson) and set its `at`.",
+   "items": [
+    {
+     "id": "HammerJson",
+     "kind": "type",
+     "signature": "typedef struct {\n  const char *text;\n  uint64_t length;\n  uint64_t at;\n  int error;\n} HammerJson;",
+     "since": "1.0.0",
+     "doc": "A reader over a JSON document. Copy it, or set at, to read ahead or go back.",
+     "members": [
+      {
+       "name": "text",
+       "since": "1.0.0",
+       "doc": "The document, length bytes of it; it need not end with a NUL."
+      },
+      {
+       "name": "length",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "at",
+       "since": "1.0.0",
+       "doc": "The byte offset of the next thing to read."
+      },
+      {
+       "name": "error",
+       "since": "1.0.0",
+       "doc": "Set once the document is found malformed, or a value is not of the type asked for."
+      }
+     ]
+    },
+    {
+     "id": "hammer_json_init",
+     "kind": "function",
+     "signature": "static inline void hammer_json_init(HammerJson *json, const char *text, uint64_t length);",
+     "since": "1.0.0",
+     "doc": "Starts json at the first of length bytes of text."
+    },
+    {
+     "id": "hammer_json_space",
+     "kind": "function",
+     "signature": "static inline void hammer_json_space(HammerJson *json);",
+     "since": "1.0.0",
+     "doc": "Moves past whitespace. The readers are built on this, [`hammer_json_expect`](#hammer_json_expect), and [`hammer_json_hex`](#hammer_json_hex)."
+    },
+    {
+     "id": "hammer_json_peek",
+     "kind": "function",
+     "signature": "static inline char hammer_json_peek(HammerJson *json);",
+     "since": "1.0.0",
+     "doc": "The first character of the next value: '{', '\\[', '\"', 't', 'f', 'n', or a digit or '-'; 0 at the end or\nafter an error. Moves past whitespace only, so it tells a value's type before reading it."
+    },
+    {
+     "id": "hammer_json_expect",
+     "kind": "function",
+     "signature": "static inline int hammer_json_expect(HammerJson *json, char c);",
+     "since": "1.0.0",
+     "doc": "Moves past whitespace and then the character c; when something else is there, sets `error` and returns 0."
+    },
+    {
+     "id": "hammer_json_string",
+     "kind": "function",
+     "signature": "static inline int hammer_json_string(HammerJson *json, const char **raw, uint64_t *raw_length);",
+     "since": "1.0.0",
+     "doc": "Reads a string, giving its contents as they appear, escapes included, as a pointer into the document with\nno NUL after them; see [`hammer_json_unescape`](#hammer_json_unescape). Sets `error` and returns 0 when the next value is not a string."
+    },
+    {
+     "id": "hammer_json_enter_object",
+     "kind": "function",
+     "signature": "static inline int hammer_json_enter_object(HammerJson *json);",
+     "since": "1.0.0",
+     "doc": "Moves inside the object, or the array, that is the next value, for [`hammer_json_next_key`](#hammer_json_next_key) or\n[`hammer_json_next_item`](#hammer_json_next_item). Sets `error` and returns 0 when the next value is not one."
+    },
+    {
+     "id": "hammer_json_enter_array",
+     "kind": "function",
+     "signature": "static inline int hammer_json_enter_array(HammerJson *json);",
+     "group": "hammer_json_enter_object",
+     "since": "1.0.0"
+    },
+    {
+     "id": "hammer_json_next_key",
+     "kind": "function",
+     "signature": "static inline int hammer_json_next_key(HammerJson *json, const char **key, uint64_t *key_length);",
+     "since": "1.0.0",
+     "doc": "Moves to the object's next key, reading it as [`hammer_json_string`](#hammer_json_string) does, and past its colon, to its value;\nreturns 0, past the closing brace, when there are no more."
+    },
+    {
+     "id": "hammer_json_next_item",
+     "kind": "function",
+     "signature": "static inline int hammer_json_next_item(HammerJson *json);",
+     "since": "1.0.0",
+     "doc": "Moves to the array's next item; returns 0, past the closing bracket, when there are no more."
+    },
+    {
+     "id": "hammer_json_key_is",
+     "kind": "function",
+     "signature": "static inline int hammer_json_key_is(const char *key, uint64_t key_length, const char *literal);",
+     "since": "1.0.0",
+     "doc": "Whether a key, or a string's raw contents, is exactly `literal` (which must need no escaping)."
+    },
+    {
+     "id": "hammer_json_skip",
+     "kind": "function",
+     "signature": "static inline void hammer_json_skip(HammerJson *json);",
+     "since": "1.0.0",
+     "doc": "Moves past the next value, however deeply nested. Sets `error` when there is none, as before a stray\ndelimiter."
+    },
+    {
+     "id": "hammer_json_bool",
+     "kind": "function",
+     "signature": "static inline int hammer_json_bool(HammerJson *json);",
+     "since": "1.0.0",
+     "doc": "Reads the next value, moving past it: 1 for true, 0 for anything else."
+    },
+    {
+     "id": "hammer_json_int",
+     "kind": "function",
+     "signature": "static inline int64_t hammer_json_int(HammerJson *json);",
+     "since": "1.0.0",
+     "doc": "Reads a number as an integer, skipping any fraction or exponent, so 2.9 reads as 2. Unlike the other\nreaders, it does not check `error`."
+    },
+    {
+     "id": "hammer_json_uint",
+     "kind": "function",
+     "signature": "static inline int hammer_json_uint(HammerJson *json, uint64_t *value);",
+     "since": "1.1.0",
+     "doc": "Reads a whole non-negative number, written without a fraction or exponent as a size or count is, into\n\\*value, and returns 1. For anything else, such as -1, 1.5, 1e3, or a string, or a number too large for a\nuint64_t, sets \\*value to 0 and returns 0, still moving past the value."
+    },
+    {
+     "id": "hammer_json_hex",
+     "kind": "function",
+     "signature": "static inline uint32_t hammer_json_hex(const char *digits);",
+     "since": "1.0.0",
+     "doc": "The number in four hex digits, as a \\\\u escape has."
+    },
+    {
+     "id": "hammer_json_unescape",
+     "kind": "function",
+     "signature": "static inline uint64_t hammer_json_unescape(const char *raw, uint64_t raw_length, char *out);",
+     "since": "1.0.0",
+     "doc": "Decodes a string's raw contents into `out` as UTF-8, returning its length. Never longer than the\nraw contents, so `out` needs at most raw_length bytes. A surrogate pair becomes one character. Adds no NUL.\n\n```c\nchar *name = hammer_must_alloc(raw_length + 1);\nname[hammer_json_unescape(raw, raw_length, name)] = 0;\n```"
+    },
+    {
+     "id": "hammer_json_find",
+     "kind": "function",
+     "signature": "static inline int hammer_json_find(const char *object, uint64_t length, const char *key, HammerJson *json);",
+     "since": "1.0.0",
+     "doc": "Starts json on the JSON object `object` and leaves it at key's value, for the readers above; 0 when\nobject is 0, as a request's string that was not sent is, is not an object, or has no such key.\n\n```c\nHammerJson json;\nint headings = hammer_json_find(settings.data, settings.length, \"chapterHeadings\", &json) &&\n               hammer_json_bool(&json);\n```"
+    }
+   ]
+  },
+  {
+   "name": "hammer_out.h",
+   "doc": "Output for Hammer plugins: a buffer that grows with [`hammer_must_alloc`](#hammer_must_alloc), and writers for text,\nnumbers, and JSON strings. Include it after hammer.h, which HAMMER_IMPLEMENTATION applies to as well.\n\n```c\nstatic HammerBuffer out;\nout = (HammerBuffer){0}; // at the start of each export, after hammer_alloc_reset()\nhammer_put_text(&out, \"{\\\"count\\\":\");\nhammer_put_int(&out, 12);\nhammer_put_char(&out, '}');\nextism_output_buf(out.data, out.length);\n```\n\nA buffer lives in [`hammer_alloc`](#hammer_alloc)'s memory, so one kept between exports must be zeroed before reuse.\nGrowing it moves its data, so hold offsets into it rather than pointers. To undo what was written\nsince a mark, set length back to the mark. When memory runs out, every writer calls [`hammer_fail`](#hammer_fail) with\n[`HAMMER_OUT_OF_MEMORY`](#HAMMER_OUT_OF_MEMORY).",
+   "items": [
+    {
+     "id": "HammerBuffer",
+     "kind": "type",
+     "signature": "typedef struct {\n  char *data;\n  uint64_t length;\n  uint64_t capacity;\n} HammerBuffer;",
+     "since": "1.0.0",
+     "doc": "Output so far: length bytes at data, with room for capacity. A zeroed one, (`HammerBuffer`){0}, is empty\nand ready to write to.",
+     "members": [
+      {
+       "name": "data",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "length",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "capacity",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "hammer_reserve",
+     "kind": "function",
+     "signature": "void hammer_reserve(HammerBuffer *buffer, uint64_t extra);",
+     "since": "1.0.0",
+     "doc": "Makes room for extra more bytes, for writing straight to data + length and then adding what was written to\nlength. Capacity doubles, from 4096; growing copies to new memory, leaving the old unused until the next\nreset."
+    },
+    {
+     "id": "hammer_put",
+     "kind": "function",
+     "signature": "void hammer_put(HammerBuffer *buffer, const char *text, uint64_t length);",
+     "since": "1.0.0",
+     "doc": "Appends length bytes of text as they are."
+    },
+    {
+     "id": "hammer_put_text",
+     "kind": "function",
+     "signature": "void hammer_put_text(HammerBuffer *buffer, const char *text);",
+     "since": "1.0.0",
+     "doc": "Appends a NUL-terminated string as it is."
+    },
+    {
+     "id": "hammer_put_char",
+     "kind": "function",
+     "signature": "void hammer_put_char(HammerBuffer *buffer, char c);",
+     "since": "1.0.0",
+     "doc": "Appends one byte as it is."
+    },
+    {
+     "id": "hammer_put_int",
+     "kind": "function",
+     "signature": "void hammer_put_int(HammerBuffer *buffer, int64_t n);",
+     "since": "1.0.0",
+     "doc": "Appends n in decimal, with a - when negative."
+    },
+    {
+     "id": "hammer_put_json_string",
+     "kind": "function",
+     "signature": "void hammer_put_json_string(HammerBuffer *buffer, const char *text, uint64_t length);",
+     "since": "1.0.0",
+     "doc": "Appends length bytes of text as a quoted JSON string, escaping \", \\\\, and control characters. text is\ndecoded: raw contents from [`hammer_json_string`](#hammer_json_string) would be escaped twice."
+    },
+    {
+     "id": "hammer_put_markdown_text",
+     "kind": "function",
+     "signature": "void hammer_put_markdown_text(HammerBuffer *buffer, const char *text, uint64_t length);",
+     "since": "1.1.0",
+     "doc": "Appends length bytes of text as it should read in Markdown, such as a name or a message on an action's\npage, with what would format it escaped: \\\\ \\* \\_ \\` \\[ \\] \\< > # | ~ = anywhere, and at the start of a line,\nafter any spaces or tabs, a - or +, or the . or ) after a number, which would start a list. text is\ndecoded, not a JSON string's raw contents. The Kotlin kit's markdownText and the Rust kit's markdown_text\nescape the same way.\n\n```c\nhammer_put_text(&markdown, \"- \");\nhammer_put_markdown_text(&markdown, name, name_length); // \"*Interlude*\" keeps its asterisks\n```"
+    },
+    {
+     "id": "hammer_terminated",
+     "kind": "function",
+     "signature": "const char *hammer_terminated(HammerBuffer *buffer);",
+     "since": "1.0.0",
+     "doc": "The buffer's text with a 0 after it, which is not counted in its length, for passing to a function that\ntakes a C string, such as [`hammer_call`](#hammer_call) or [`hammer_progress`](#hammer_progress)."
+    }
+   ]
+  },
+  {
+   "name": "hammer_test.h",
+   "doc": "Native unit tests for Hammer plugins; without HAMMER_NATIVE it is a compile error. A plugin's test.c\nincludes its source, then this header, and c/test.sh builds it with HAMMER_NATIVE and runs it:\n\n```c\n#include \"simple-grammar.c\"\n#include \"hammer_test.h\"\n\nstatic void articles_test(void) {\n  HAMMER_EXPECT(0, \"It was a apple. An dog barked.\", \"[a]>an; [An]>A\");\n  HAMMER_EXPECT(0, \"A one-off, a unicorn, an hour, a European.\", \"\");\n}\n\nint main(void) {\n  articles_test();\n  return hammer_test_summary();\n}\n```\n\nThe [`HAMMER_EXPECT`](#HAMMER_EXPECT) macros check a diagnose plugin's findings, and are there only when hammer_diagnose.h was\nincluded before this header. [`HAMMER_CHECK`](#HAMMER_CHECK) checks anything else.",
+   "items": [
+    {
+     "id": "HAMMER_TEST_DIAGNOSTICS",
+     "kind": "macro",
+     "signature": "#define HAMMER_TEST_DIAGNOSTICS \"grammar\"",
+     "since": "1.0.0",
+     "doc": "The \\[\\[diagnostics\\]\\] name [`HAMMER_EXPECT`](#HAMMER_EXPECT) asks for; define it before including this header to change it."
+    },
+    {
+     "id": "HAMMER_CHECK",
+     "kind": "macro",
+     "signature": "#define HAMMER_CHECK(condition)",
+     "since": "1.0.0",
+     "doc": "Counts a check; when condition is false, prints its file, line, and text to stderr and carries on. For\nanything that is not a diagnose finding, such as reading an action request or writing a reply.\n\n```c\nHAMMER_CHECK(hammer_action_read(json, strlen(json), &request));\nHAMMER_CHECK(request.has_id && request.id == 12);\n```"
+    },
+    {
+     "id": "HAMMER_EXPECT",
+     "kind": "macro",
+     "signature": "#define HAMMER_EXPECT(settings, paragraph, expected)",
+     "since": "1.0.0",
+     "doc": "Runs a whole diagnose request for one paragraph, in English or in language, given the settings object's\nJSON or 0 for {}, and checks the findings are as expected; when not, prints the paragraph, expected, and\nactual to stderr and carries on. Each finding reads \"\\[text\\]>fix|fix\", text being what it covers; a labelled\nfix reads \"replacement{label}\", and a suggestion \"\\[text\\]~>fix\". Findings are joined by \"; \", and \"\" means\nnone.\n\n```c\nHAMMER_EXPECT(0, \"Could of been worse, alot worse.\", \"[Could of]>Could have; [alot]>a lot\");\nHAMMER_EXPECT(\"{\\\"redundancy\\\":true}\", \"We got a free gift.\", \"[free gift]~>gift\");\nHAMMER_EXPECT_IN(\"fr\", 0, \"Nous nous sommes vus, et le le chat.\", \"[le le]>le\");\n```"
+    },
+    {
+     "id": "HAMMER_EXPECT_IN",
+     "kind": "macro",
+     "signature": "#define HAMMER_EXPECT_IN(language, settings, paragraph, expected)",
+     "group": "HAMMER_EXPECT",
+     "since": "1.0.0"
+    },
+    {
+     "id": "HAMMER_EXPECT_MESSAGES",
+     "kind": "macro",
+     "signature": "#define HAMMER_EXPECT_MESSAGES(settings, paragraph, expected)",
+     "since": "1.0.0",
+     "doc": "As [`HAMMER_EXPECT`](#HAMMER_EXPECT) and [`HAMMER_EXPECT_IN`](#HAMMER_EXPECT_IN), with each finding's message after its text in place of its fixes:\n\"\\[the the\\] Repeated word\", or for a suggestion \"\\[very \\]~ Rarely helps\"."
+    },
+    {
+     "id": "HAMMER_EXPECT_MESSAGES_IN",
+     "kind": "macro",
+     "signature": "#define HAMMER_EXPECT_MESSAGES_IN(language, settings, paragraph, expected)",
+     "group": "HAMMER_EXPECT_MESSAGES",
+     "since": "1.0.0"
+    },
+    {
+     "id": "hammer_test_summary",
+     "kind": "function",
+     "signature": "static int hammer_test_summary(void);",
+     "since": "1.0.0",
+     "doc": "Prints how many checks passed, or how many of them failed; returns main's exit status, 0 when all passed\nand 1 otherwise."
+    }
+   ]
+  },
+  {
+   "name": "hammer_text.h",
+   "doc": "Text for Hammer plugins: UTF-8 stepping, letters, and words, with offsets in bytes as Hammer's\ndiagnostics want them.\n\n```c\nHammerText text = {paragraph, length};\nuint64_t count;\nHammerWord *words = hammer_words(text, &count);\nif (count > 1 && hammer_same_word(text, words[0], words[1])) ...\n```\n\nLetters, combining marks, and the rest come from hammer_word_classes.h, a table of Unicode 17 that this\nheader includes and the Kotlin and Rust kits split words with too, so all three find the same words. Case\nis known only for the letters [`hammer_lower`](#hammer_lower) and [`hammer_upper`](#hammer_upper) cover; other letters have none. Every\nfunction here is static inline.",
+   "items": [
+    {
+     "id": "HammerText",
+     "kind": "type",
+     "signature": "typedef struct {\n  const char *data;\n  uint64_t length;\n} HammerText;",
+     "since": "1.0.0",
+     "doc": "length bytes of UTF-8 at data, not necessarily NUL-terminated. A request's string that was not sent has\ndata 0.",
+     "members": [
+      {
+       "name": "data",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "length",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "HammerWord",
+     "kind": "type",
+     "signature": "typedef struct {\n  uint64_t start;\n  uint64_t end;\n} HammerWord;",
+     "since": "1.0.0",
+     "doc": "Bytes \\[start, end) of a text.",
+     "members": [
+      {
+       "name": "start",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "end",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "hammer_is_lower",
+     "kind": "function",
+     "signature": "static inline int hammer_is_lower(char c);",
+     "since": "1.0.0",
+     "doc": "Tests and case changes for one ASCII byte. Any other byte is not a letter or digit, and comes back unchanged."
+    },
+    {
+     "id": "hammer_is_upper",
+     "kind": "function",
+     "signature": "static inline int hammer_is_upper(char c);",
+     "group": "hammer_is_lower",
+     "since": "1.0.0"
+    },
+    {
+     "id": "hammer_is_ascii_letter",
+     "kind": "function",
+     "signature": "static inline int hammer_is_ascii_letter(char c);",
+     "group": "hammer_is_lower",
+     "since": "1.0.0"
+    },
+    {
+     "id": "hammer_is_digit",
+     "kind": "function",
+     "signature": "static inline int hammer_is_digit(char c);",
+     "group": "hammer_is_lower",
+     "since": "1.0.0"
+    },
+    {
+     "id": "hammer_to_lower",
+     "kind": "function",
+     "signature": "static inline char hammer_to_lower(char c);",
+     "group": "hammer_is_lower",
+     "since": "1.0.0"
+    },
+    {
+     "id": "hammer_to_upper",
+     "kind": "function",
+     "signature": "static inline char hammer_to_upper(char c);",
+     "group": "hammer_is_lower",
+     "since": "1.0.0"
+    },
+    {
+     "id": "hammer_decode",
+     "kind": "function",
+     "signature": "static inline uint32_t hammer_decode(const char *s, uint64_t available, uint64_t *length);",
+     "since": "1.0.0",
+     "doc": "The code point in the first `available` bytes of s, and in \\*length its bytes; U+FFFD, a byte long,\nfor a continuation byte or a character cut short."
+    },
+    {
+     "id": "hammer_encode",
+     "kind": "function",
+     "signature": "static inline uint64_t hammer_encode(uint32_t code, char *out);",
+     "since": "1.0.0",
+     "doc": "Writes a code point's UTF-8 to out, which has room for 4 bytes; returns how many it wrote."
+    },
+    {
+     "id": "hammer_latin_a_capital",
+     "kind": "function",
+     "signature": "static inline int hammer_latin_a_capital(uint32_t code);",
+     "since": "1.0.0",
+     "doc": "For [`hammer_lower`](#hammer_lower) and [`hammer_upper`](#hammer_upper), and for a code point in Latin Extended-A, U+0100 to U+017F, only: 1 for\na capital, -1 for a small letter, and 0 for one with no partner there, such as ĸ. Capitals come just\nbefore their small letters, at even code points but from U+0139 to U+0148 and U+0179 to U+017E at odd ones."
+    },
+    {
+     "id": "hammer_lower",
+     "kind": "function",
+     "signature": "static inline uint32_t hammer_lower(uint32_t code);",
+     "since": "1.0.0",
+     "doc": "The code point in lower case. Case is known for ASCII, Latin-1, Latin Extended-A, and part of Cyrillic:\nU+0400 to U+045F, which is the Russian, Ukrainian, Belarusian, Bulgarian, Serbian, and Macedonian alphabets\nbut for Ukrainian's Ґ, and U+0490 to U+04BF, from Ґ to ҿ. Any other comes back unchanged, such as\nthe Cyrillic from U+0460 to U+048F and from U+04C0 on, where Kazakh's Ә (U+04D8) is."
+    },
+    {
+     "id": "hammer_upper",
+     "kind": "function",
+     "signature": "static inline uint32_t hammer_upper(uint32_t code);",
+     "since": "1.0.0",
+     "doc": "The code point in upper case, for the letters [`hammer_lower`](#hammer_lower) covers; any other comes back unchanged."
+    },
+    {
+     "id": "hammer_byte",
+     "kind": "function",
+     "signature": "static inline unsigned char hammer_byte(HammerText text, uint64_t i);",
+     "since": "1.0.0",
+     "doc": "The byte at i, or 0 past the end."
+    },
+    {
+     "id": "hammer_char_is",
+     "kind": "function",
+     "signature": "static inline int hammer_char_is(HammerText text, uint64_t i, uint32_t code);",
+     "since": "1.0.0",
+     "doc": "Whether the three bytes at i are the UTF-8 for code point `code`, from U+0800 to U+FFFF."
+    },
+    {
+     "id": "hammer_char_at",
+     "kind": "function",
+     "signature": "static inline uint32_t hammer_char_at(HammerText text, uint64_t i, uint64_t *length);",
+     "since": "1.0.0",
+     "doc": "The code point at i, and in \\*length its bytes; 0 past the end."
+    },
+    {
+     "id": "hammer_upper_at",
+     "kind": "function",
+     "signature": "static inline int hammer_upper_at(HammerText text, uint64_t i);",
+     "since": "1.0.0",
+     "doc": "Whether the character at i is a capital, one [`hammer_lower`](#hammer_lower) changes. A letter without case is neither this\nnor [`hammer_lower_at`](#hammer_lower_at)."
+    },
+    {
+     "id": "hammer_lower_at",
+     "kind": "function",
+     "signature": "static inline int hammer_lower_at(HammerText text, uint64_t i);",
+     "since": "1.0.0",
+     "doc": "Whether the character at i is a small letter, one [`hammer_upper`](#hammer_upper) changes."
+    },
+    {
+     "id": "hammer_char_before",
+     "kind": "function",
+     "signature": "static inline uint64_t hammer_char_before(HammerText text, uint64_t i);",
+     "since": "1.0.0",
+     "doc": "Where the character before i, which is more than 0, starts."
+    },
+    {
+     "id": "hammer_char_length",
+     "kind": "function",
+     "signature": "static inline uint64_t hammer_char_length(HammerText text, uint64_t i);",
+     "since": "1.0.0",
+     "doc": "Bytes in the character at i: 1 for ASCII, stray continuation bytes, and a character cut short by the\nend of the text."
+    },
+    {
+     "id": "HAMMER_OTHER",
+     "kind": "constant",
+     "signature": "HAMMER_OTHER",
+     "since": "1.0.0",
+     "doc": "What a code point is to [`hammer_words`](#hammer_words): letters ([`HAMMER_LETTER`](#HAMMER_LETTER)) make words, combining marks ([`HAMMER_MARK`](#HAMMER_MARK))\nstay on the letter before them, each ideograph ([`HAMMER_IDEOGRAPH`](#HAMMER_IDEOGRAPH): Han, kana, Bopomofo) is a word of its\nown, and a joiner ([`HAMMER_JOINER`](#HAMMER_JOINER)) between two letters stays inside the word: an apostrophe, straight or\nU+2019, the Catalan middle dot, Hebrew's geresh or gershayim, ZWNJ, ZWJ, or a soft hyphen. Everything else\n(`HAMMER_OTHER`), digits and hyphens among it, ends a word."
+    },
+    {
+     "id": "HAMMER_LETTER",
+     "kind": "constant",
+     "signature": "HAMMER_LETTER",
+     "group": "HAMMER_OTHER",
+     "since": "1.0.0"
+    },
+    {
+     "id": "HAMMER_MARK",
+     "kind": "constant",
+     "signature": "HAMMER_MARK",
+     "group": "HAMMER_OTHER",
+     "since": "1.0.0"
+    },
+    {
+     "id": "HAMMER_IDEOGRAPH",
+     "kind": "constant",
+     "signature": "HAMMER_IDEOGRAPH",
+     "group": "HAMMER_OTHER",
+     "since": "1.0.0"
+    },
+    {
+     "id": "HAMMER_JOINER",
+     "kind": "constant",
+     "signature": "HAMMER_JOINER",
+     "group": "HAMMER_OTHER",
+     "since": "1.0.0"
+    },
+    {
+     "id": "hammer_word_class",
+     "kind": "function",
+     "signature": "static inline int hammer_word_class(uint32_t code);",
+     "since": "1.0.0",
+     "doc": "A code point's word class, one of the constants above, from hammer_word_classes; [`HAMMER_OTHER`](#HAMMER_OTHER) for one it\ndoes not list."
+    },
+    {
+     "id": "hammer_word_class_at",
+     "kind": "function",
+     "signature": "static inline int hammer_word_class_at(HammerText text, uint64_t i);",
+     "since": "1.0.0",
+     "doc": "The word class of the character at i; [`HAMMER_OTHER`](#HAMMER_OTHER) past the end."
+    },
+    {
+     "id": "hammer_letter_at",
+     "kind": "function",
+     "signature": "static inline int hammer_letter_at(HammerText text, uint64_t i);",
+     "since": "1.0.0",
+     "doc": "Whether the character at i is a letter, an ideograph among them."
+    },
+    {
+     "id": "hammer_apostrophe_at",
+     "kind": "function",
+     "signature": "static inline uint64_t hammer_apostrophe_at(HammerText text, uint64_t i);",
+     "since": "1.0.0",
+     "doc": "Bytes in the apostrophe at i, straight, U+2019, or Ukrainian's U+02BC, or 0."
+    },
+    {
+     "id": "hammer_letter_before",
+     "kind": "function",
+     "signature": "static inline int hammer_letter_before(HammerText text, uint64_t i);",
+     "since": "1.0.0",
+     "doc": "Whether the character before i, when there is one, is a letter."
+    },
+    {
+     "id": "hammer_words",
+     "kind": "function",
+     "signature": "static inline HammerWord *hammer_words(HammerText text, uint64_t *count);",
+     "since": "1.0.0",
+     "doc": "The words of a text, as the Kotlin and Rust kits' words() find them, with \\*count set to how many: runs of\nletters with their combining marks, and a joiner (see [`HAMMER_JOINER`](#HAMMER_JOINER)) between two letters, so \"don't\" is one\nword. Digits, hyphens, and everything else end a word. Chinese and Japanese put no spaces between words, so\neach ideograph is one, with any combining marks after it. The list is in [`hammer_must_alloc`](#hammer_must_alloc)'s memory, sized\nfor the most words the text could hold."
+    },
+    {
+     "id": "hammer_word_length",
+     "kind": "function",
+     "signature": "static inline uint64_t hammer_word_length(HammerWord word);",
+     "since": "1.0.0",
+     "doc": "The word's length in bytes."
+    },
+    {
+     "id": "hammer_word_matches_case",
+     "kind": "function",
+     "signature": "static inline int hammer_word_matches_case(HammerText text, HammerWord word, const char *literal, uint64_t n, int exact);",
+     "since": "1.0.0",
+     "doc": "Whether the word is the first n bytes of `literal`, ignoring case unless `exact`. An apostrophe in the\nliteral, straight or curly, matches any."
+    },
+    {
+     "id": "hammer_word_matches",
+     "kind": "function",
+     "signature": "static inline int hammer_word_matches(HammerText text, HammerWord word, const char *literal, uint64_t n);",
+     "since": "1.0.0",
+     "doc": "[`hammer_word_matches_case`](#hammer_word_matches_case), always ignoring case."
+    },
+    {
+     "id": "hammer_word_is",
+     "kind": "function",
+     "signature": "static inline int hammer_word_is(HammerText text, HammerWord word, const char *literal);",
+     "since": "1.0.0",
+     "doc": "Whether the word is the NUL-terminated `literal`, as [`hammer_word_matches`](#hammer_word_matches)."
+    },
+    {
+     "id": "hammer_word_in",
+     "kind": "function",
+     "signature": "static inline int hammer_word_in(HammerText text, HammerWord word, const char *const *literals);",
+     "since": "1.0.0",
+     "doc": "Whether the word is one of `literals`, a list ending with 0 such as [`hammer_resource_lines`](#hammer_resource_lines) gives, each\ncompared as [`hammer_word_is`](#hammer_word_is) does. Those whose first ASCII letter differs are passed over without a full match."
+    },
+    {
+     "id": "hammer_word_starts_with",
+     "kind": "function",
+     "signature": "static inline int hammer_word_starts_with(HammerText text, HammerWord word, const char *prefix);",
+     "since": "1.0.0",
+     "doc": "Whether the word begins with `prefix`, as [`hammer_word_matches`](#hammer_word_matches), except that only as many bytes of the word\nas prefix has are compared: a U+2019 in the word does not match a straight apostrophe in prefix."
+    },
+    {
+     "id": "hammer_same_word",
+     "kind": "function",
+     "signature": "static inline int hammer_same_word(HammerText text, HammerWord a, HammerWord b);",
+     "since": "1.0.0",
+     "doc": "Whether two words of the text are the same, ignoring case."
+    },
+    {
+     "id": "hammer_all_upper",
+     "kind": "function",
+     "signature": "static inline int hammer_all_upper(HammerText text, HammerWord word);",
+     "since": "1.0.0",
+     "doc": "Whether every letter of the word is a capital."
+    },
+    {
+     "id": "hammer_spaced",
+     "kind": "function",
+     "signature": "static inline int hammer_spaced(HammerText text, HammerWord a, HammerWord b);",
+     "since": "1.0.0",
+     "doc": "Whether only spaces lie between two words, at least one, so they read as one phrase."
+    },
+    {
+     "id": "hammer_match_phrase",
+     "kind": "function",
+     "signature": "static inline uint64_t hammer_match_phrase(HammerText text, const HammerWord *words, uint64_t count, uint64_t i,\n                                           const char *phrase);",
+     "since": "1.0.0",
+     "doc": "How many words of `phrase` match from words\\[i\\] on, or 0: its first word in either case, as at the\nstart of a sentence, and the rest as written, so \"de el\" can pass \"de El Salvador\". A word \"\\*\"\nmatches any word. A space in the phrase matches spaces or one hyphen between words, and a hyphen\nmatches only a hyphen.\n\n```c\nuint64_t matched = hammer_match_phrase(text, words, count, i, \"could of\");\nif (matched) {\n  hammer_report_fix(words[i].start, words[i + matched - 1].end, \"Did you mean this?\", \"could have\", 10);\n}\n```"
+    }
+   ]
+  }
+ ]
+}

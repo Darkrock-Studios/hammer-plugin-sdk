@@ -14,5 +14,5 @@ dependencyResolutionManagement {
 	}
 }
 
-include("hammer-plugin-kit", "hello", "codegen")
+include("hammer-plugin-kit", "hello", "codegen", "dokka-json")
 project(":hammer-plugin-kit").projectDir = file("hammer")

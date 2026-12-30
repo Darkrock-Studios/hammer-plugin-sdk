@@ -88,6 +88,13 @@ jobs:
       - name: Build the Gradle plugin
         run: ./gradlew --no-daemon -p gradle-plugin build
 
+      # For each symbol's `since`, which comes from the last release.
+      - name: Fetch the release tags
+        run: git fetch --quiet --depth=1 origin '+refs/tags/v*:refs/tags/v*'
+
+      - name: Check api/kits/kotlin.json
+        run: python3 ../tools/kit_api --check kotlin
+
       - uses: actions/upload-artifact@v4
         with:
           name: hello.hammerplugin
@@ -112,6 +119,16 @@ jobs:
       - name: Build the kit for Hammer
         run: cargo build -p hammer-plugin-kit
 
+      # For each symbol's `since`, which comes from the last release.
+      - name: Fetch the release tags
+        run: git fetch --quiet --depth=1 origin '+refs/tags/v*:refs/tags/v*'
+
+      - name: Check api/kits/rust.json
+        run: |
+          toolchain=$(sed -n 's/^TOOLCHAIN = "\(.*\)"/\1/p' ../tools/kit_api/rust.py)
+          rustup toolchain install "$toolchain" --profile minimal --target wasm32-unknown-unknown
+          python3 ../tools/kit_api --check rust
+
   c:
     runs-on: ubuntu-latest
     steps:
@@ -119,3 +136,13 @@ jobs:
 
       - name: Test the kit
         run: c/test.sh c/tests
+
+      # For each symbol's `since`, which comes from the last release.
+      - name: Fetch the release tags
+        run: git fetch --quiet --depth=1 origin '+refs/tags/v*:refs/tags/v*'
+
+      - name: Test tools/kit_api
+        run: python3 -m unittest discover -s tools/kit_api -p 'test_*.py'
+
+      - name: Check api/kits/c.json
+        run: python3 tools/kit_api --check c
