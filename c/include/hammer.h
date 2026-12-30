@@ -151,9 +151,9 @@
 #endif
 
 // Reports how far an action has got: fraction from 0 to 1, sent to the thousandth, or negative when not
-// known, and a line saying what it is doing, or 0, cut short when long. Hammer shows it while the action
-// runs. When the user has stopped the run, the call does not return: the action ends there. Does nothing
-// outside an action or in a native build, and uses none of hammer_alloc's memory.
+// known, and a line saying what it is doing, or 0, cut short, between characters, when long. Hammer shows
+// it while the action runs. When the user has stopped the run, the call does not return: the action ends
+// there. Does nothing outside an action or in a native build, and uses none of hammer_alloc's memory.
 //
 //   hammer_progress((double)i / (double)scene_count, "Reading scenes");
 void hammer_progress(double fraction, const char *message);
@@ -336,6 +336,46 @@ const char **hammer_resource_lines(const char *name, uint64_t *count) {
   return lines;
 }
 
+// Internal: how many bytes a progress report has room for.
+#define HAMMER_PROGRESS_SIZE 512
+
+// Internal: writes a progress report's JSON to report, which has room for HAMMER_PROGRESS_SIZE bytes, cutting
+// a long message; returns its length.
+static inline uint64_t hammer_progress_json(char *report, double fraction, const char *message) {
+  uint64_t n = 0;
+  static const char head[] = "{\"fraction\":";
+  for (const char *c = head; *c; c++) report[n++] = *c;
+  if (!(fraction >= 0)) { // negative, or NaN
+    for (const char *c = "null"; *c; c++) report[n++] = *c;
+  } else {
+    uint32_t thousandths = fraction >= 1 ? 1000 : (uint32_t)(fraction * 1000);
+    report[n++] = (char)('0' + thousandths / 1000);
+    report[n++] = '.';
+    report[n++] = (char)('0' + thousandths / 100 % 10);
+    report[n++] = (char)('0' + thousandths / 10 % 10);
+    report[n++] = (char)('0' + thousandths % 10);
+  }
+  if (message) {
+    static const char key[] = ",\"message\":\"";
+    for (const char *c = key; *c; c++) report[n++] = *c;
+    uint64_t character = n;
+    for (const char *c = message; *c; c++) {
+      unsigned char b = (unsigned char)*c;
+      if ((b & 0xC0) != 0x80) character = n;
+      if (n >= HAMMER_PROGRESS_SIZE - 8) {
+        n = character; // drops a character only partly written
+        break;
+      }
+      if (b < 0x20) continue;
+      if (b == '"' || b == '\\') report[n++] = '\\';
+      report[n++] = (char)b;
+    }
+    report[n++] = '"';
+  }
+  report[n++] = '}';
+  return n;
+}
+
 #ifdef HAMMER_NATIVE
 // As much as a plugin gets by default.
 #define HAMMER_NATIVE_MEMORY (64ull * 1024 * 1024)
@@ -447,34 +487,9 @@ void *hammer_alloc(uint64_t size) {
 }
 
 void hammer_progress(double fraction, const char *message) {
-  // Built on the stack, so reports use none of hammer_alloc's memory; a long message is cut.
-  char report[512];
-  uint64_t n = 0;
-  static const char head[] = "{\"fraction\":";
-  for (const char *c = head; *c; c++) report[n++] = *c;
-  if (!(fraction >= 0)) { // negative, or NaN
-    for (const char *c = "null"; *c; c++) report[n++] = *c;
-  } else {
-    uint32_t thousandths = fraction >= 1 ? 1000 : (uint32_t)(fraction * 1000);
-    report[n++] = (char)('0' + thousandths / 1000);
-    report[n++] = '.';
-    report[n++] = (char)('0' + thousandths / 100 % 10);
-    report[n++] = (char)('0' + thousandths / 10 % 10);
-    report[n++] = (char)('0' + thousandths % 10);
-  }
-  if (message) {
-    static const char key[] = ",\"message\":\"";
-    for (const char *c = key; *c; c++) report[n++] = *c;
-    for (const char *c = message; *c && n < sizeof(report) - 8; c++) {
-      unsigned char b = (unsigned char)*c;
-      if (b < 0x20) continue;
-      if (b == '"' || b == '\\') report[n++] = '\\';
-      report[n++] = (char)b;
-    }
-    report[n++] = '"';
-  }
-  report[n++] = '}';
-  ExtismHandle handle = extism_alloc_buf(report, n);
+  // Built on the stack, so reports use none of hammer_alloc's memory.
+  char report[HAMMER_PROGRESS_SIZE];
+  ExtismHandle handle = extism_alloc_buf(report, hammer_progress_json(report, fraction, message));
   hammer_progress_report(handle);
   extism_free(handle);
 }

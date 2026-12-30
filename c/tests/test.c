@@ -299,6 +299,49 @@ static void reads_whole_numbers(void) {
   HAMMER_CHECK(!hammer_json_next_item(&json) && !json.error);
 }
 
+static int skips(const char *text) {
+  HammerJson json;
+  hammer_json_init(&json, text, strlen(text));
+  hammer_json_skip(&json);
+  return !json.error && json.at == json.length;
+}
+
+static void skips_values(void) {
+  HAMMER_CHECK(skips("[1, -2.5e3, true, null, \"a\\\"]\", [], {}, {\"a\": [{\"b\": 1 }], \"c\": false}]"));
+  HAMMER_CHECK(skips("7"));
+  HAMMER_CHECK(!skips(""));
+  HAMMER_CHECK(!skips("["));
+  HAMMER_CHECK(!skips("[,"));
+  HAMMER_CHECK(!skips("[,]"));
+  HAMMER_CHECK(!skips("[1,]"));
+  HAMMER_CHECK(!skips("[:"));
+  HAMMER_CHECK(!skips("[:]"));
+  HAMMER_CHECK(!skips("[1:2]"));
+  HAMMER_CHECK(!skips("{\"a\"}"));
+  HAMMER_CHECK(!skips("{\"a\":}"));
+  HAMMER_CHECK(!skips("{\"a\":,\"b\":1}"));
+  HAMMER_CHECK(!skips("{\"a\":]"));
+  HAMMER_CHECK(!skips("{]"));
+  HAMMER_CHECK(!skips("[\"a"));
+  HAMMER_CHECK(!skips("[}"));
+  HAMMER_CHECK(!skips("{\"a\":[1}"));
+}
+
+static void reads_integers(void) {
+  HammerJson json;
+  hammer_json_init(&json, "[2.9,-3 ,\"x\",4]", 16);
+  HAMMER_CHECK(hammer_json_enter_array(&json));
+  HAMMER_CHECK(hammer_json_next_item(&json) && hammer_json_int(&json) == 2);
+  HAMMER_CHECK(hammer_json_next_item(&json) && hammer_json_int(&json) == -3);
+  HAMMER_CHECK(hammer_json_next_item(&json) && hammer_json_int(&json) == 0);
+  HAMMER_CHECK(hammer_json_next_item(&json) && hammer_json_int(&json) == 4);
+  HAMMER_CHECK(!hammer_json_next_item(&json) && !json.error);
+
+  hammer_json_init(&json, "[}", 2);
+  HAMMER_CHECK(hammer_json_enter_array(&json) && hammer_json_next_item(&json));
+  HAMMER_CHECK(hammer_json_int(&json) == 0 && json.error);
+}
+
 static int reply_is(HammerReply reply, const char *json, const char *body, uint64_t body_length) {
   int same = reply.json_length == strlen(json) && memcmp(reply.json, json, reply.json_length) == 0;
   if (!body) return same && !reply.body && !reply.body_length;
@@ -746,6 +789,39 @@ static void escapes_markdown(void) {
   fclose(file);
 }
 
+// Whether a report of `before` 'a's and then many of `character` holds only whole ones.
+static int cuts_whole(int before, const char *character) {
+  char message[2100] = "", report[HAMMER_PROGRESS_SIZE];
+  size_t n = strlen(character), at = (size_t)before;
+  memset(message, 'a', at);
+  for (int i = 0; i < 510; i++, at += n) memcpy(message + at, character, n);
+  uint64_t length = hammer_progress_json(report, 0.5, message);
+  const char head[] = "{\"fraction\":0.500,\"message\":\"";
+  uint64_t start = sizeof head - 1, end = length - 2;
+  if (length > sizeof report || memcmp(report, head, start) != 0 || memcmp(report + end, "\"}", 2) != 0) return 0;
+  // Cut no shorter than the limit needs.
+  if (end + n < HAMMER_PROGRESS_SIZE - 8) return 0;
+  start += (uint64_t)before;
+  if ((end - start) % n != 0) return 0;
+  for (; start < end; start += n) {
+    if (memcmp(report + start, character, n) != 0) return 0;
+  }
+  return 1;
+}
+
+static void reports_progress(void) {
+  char report[HAMMER_PROGRESS_SIZE];
+  uint64_t length = hammer_progress_json(report, -1, "\"Caf\u00e9\"\n");
+  const char *expected = "{\"fraction\":null,\"message\":\"\\\"Caf\u00e9\\\"\"}";
+  HAMMER_CHECK(length == strlen(expected) && memcmp(report, expected, length) == 0);
+  for (int before = 0; before < 4; before++) {
+    HAMMER_CHECK(cuts_whole(before, "a"));
+    HAMMER_CHECK(cuts_whole(before, "\u00e9"));
+    HAMMER_CHECK(cuts_whole(before, "\u6f22"));
+    HAMMER_CHECK(cuts_whole(before, "\U0001f600"));
+  }
+}
+
 int main(void) {
   reads_requests();
   writes_replies();
@@ -753,7 +829,10 @@ int main(void) {
   reads_and_writes_files();
   reads_shared_file_cases();
   reads_whole_numbers();
+  reads_integers();
+  skips_values();
   splits_replies();
+  reports_progress();
   writes_image_inputs();
   reads_image_references();
   reads_image_layouts();
