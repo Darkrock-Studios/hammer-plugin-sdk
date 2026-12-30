@@ -1,23 +1,67 @@
 // Hammer's plugin kit for C, on top of Extism's C PDK (extism-pdk.h).
 //
-// In exactly one source file, define HAMMER_IMPLEMENTATION before including this header. It also
-// defines EXTISM_IMPLEMENTATION, so don't define that yourself. Without EXTISM_USE_LIBC, it also
-// provides the memset, memcpy, and strlen that clang expects even from freestanding code.
+// In exactly one source file, define HAMMER_IMPLEMENTATION before including this header, and include this
+// one first. It applies to every kit header included after it: hammer.h, hammer_out.h, and
+// hammer_diagnose.h define their functions in that file, and hammer_diagnose.h its export. The other
+// headers' functions are static inline, or static in hammer_test.h. It also defines EXTISM_IMPLEMENTATION,
+// so don't define that yourself. Without EXTISM_USE_LIBC, it also provides the memset, memcpy, and strlen
+// that clang expects even from freestanding code; nothing else of libc is there.
 //
-// With HAMMER_NATIVE defined, a plugin compiles for the machine building it instead, with libc and
-// without Extism, so its logic can be unit tested natively (see hammer_test.h and c/test.sh). Only
-// memory, hammer_fail, resources, and what builds on them are there: no operations or cache.
+// With HAMMER_NATIVE defined, as c/test.sh does, a plugin compiles for the machine building it instead,
+// with libc and without Extism, so its logic can be unit tested natively (see hammer_test.h). Only memory,
+// hammer_fail, resources, and what builds on them are there: no operations or cache, and hammer_progress
+// does nothing. Put an export written with EXTISM_EXPORTED_FUNCTION inside #ifndef HAMMER_NATIVE, and what
+// is to be tested in functions it calls.
 //
 // The rest of the kit: hammer_json.h reads JSON, hammer_out.h writes output, hammer_text.h finds
 // words in UTF-8 text, hammer_image.h finds image references in Markdown and reads and adds an image's
-// bytes, hammer_base64.h decodes an
-// export's images and encodes bytes, hammer_archive.h writes an archive exporter's reply,
-// hammer_action.h reads an `action` export's request and writes its replies, and hammer_diagnose.h
-// does a `diagnose` export's reading and writing.
+// bytes, hammer_base64.h decodes an export's images and encodes bytes, hammer_archive.h writes an archive
+// exporter's reply, hammer_action.h reads an `action` export's request and writes its replies, and
+// hammer_diagnose.h does a `diagnose` export's reading and writing.
 //
-// Exports a plugin can provide. Each is also given "locale": the UI's BCP 47 tag, such as "fr-CA", or
+// Each includes the kit headers it needs. hammer_json.h and hammer_base64.h need none, and the rest include
+// this one, and also:
+//
+// - hammer_text.h: hammer_word_classes.h.
+// - hammer_archive.h: hammer_base64.h and hammer_out.h.
+// - hammer_image.h, hammer_action.h, and hammer_diagnose.h: hammer_json.h, hammer_out.h, and hammer_text.h.
+//
+// There is no malloc: hammer_alloc gives out memory that lasts for one call. An export a plugin writes
+// resets it first, then reads its input into fresh memory:
+//
+//   int32_t EXTISM_EXPORTED_FUNCTION(export) {
+//     hammer_alloc_reset();
+//     uint64_t size = extism_input_length();
+//     char *input = hammer_must_alloc(size);
+//     extism_load_input(0, input, size);
+//     ...
+//     extism_output_buf(out.data, out.length);
+//     return 0;
+//   }
+//
+// The reset gives out again what pointers from an earlier call point at, so clear static pointers and zero
+// static HammerBuffers after it. hammer_alloc_keep keeps what later calls need, such as a resource.
+//
+// An export returns 0. To fail, it sets an error with extism_error_set_buf_from_sz and returns 1, or calls
+// hammer_fail, which does not return.
+//
+// What a plugin needs from extism-pdk.h, none of it in a native build:
+//
+// - ExtismHandle: a block of Extism's memory, outside the module's own; 0 is no block.
+// - EXTISM_EXPORTED_FUNCTION(name): declares an export, which Hammer calls by name.
+// - extism_input_length(), extism_load_input(offset, to, n): the request's length in bytes, and n of its
+//   bytes from offset on, copied to `to`.
+// - extism_output_buf(from, n): sets the export's output to n bytes.
+// - extism_error_set_buf_from_sz(message): sets the export's error, for it to return 1 after.
+// - extism_length(handle), extism_load_from_handle(handle, offset, to, n), extism_free(handle): a handle's
+//   length in bytes, n of its bytes copied to `to`, and freeing it. hammer_reply_read does all three for an
+//   operation's reply; hammer_cache_read shows them.
+//
+// Exports a plugin can provide, at most one of each: with two actions, the one `action` export tells them
+// apart by name, and so do the others. Each is also given "locale": the UI's BCP 47 tag, such as "fr-CA", or
 // null, for replying in the user's language. The manifest's and settings' words are translated by
 // Hammer itself, from the package's locales/<tag>.toml.
+//
 //   export  Renders every export format in the manifest. Input is JSON:
 //           {"format": "<id>", "projectName": "...", "language": "en", "topLevelAsChapters": true,
 //            "chapters": [{"name": "...", "scenes": ["<markdown>", ...], "prose": []}],
@@ -54,25 +98,29 @@
 //            "context": {"place": "scene", "id": 12}, "button": null, "changed": null,
 //            "state": null, "resumed": false}. "context" is the screen and the id of the item it
 //           shows (null on the project's). The first call has no button, and "input" has a value for
-//           each of the action's [[actions.field]]s. Output is a reply object, every key optional:
+//           each of the action's [[actions.field]]s. "changed" is the key of the on_change field whose
+//           change made the call, which has no button either. Output is a reply object, every key optional:
 //           {"page": {"title": "...", "markdown": "...", "fields": [...], "buttons": [...],
 //           "state": ...}, "message": "...", "errors": {"<field>": "..."},
 //           "open": {"place": "entry", "id": 12}}. A page is shown in the action's dialog; pressing
 //           one of its buttons calls the action again with the button's id, the page's values as
 //           "input", and the page's "state". A message is shown briefly. "errors" keep the user on
 //           the page they were on, "open" ends the action and goes to an item, and a reply with none
-//           of page, errors, or open, or no output at all, ends it. hammer_action.h reads the request
+//           of page, errors, or open, or no output at all, ends it, or, after a change call, leaves the
+//           page as it was. hammer_action.h reads the request
 //           and writes replies. Report progress on a long run with hammer_progress.
 //   command Answers one line of standard input to a command the manifest declares under
 //           [[commands]]. Input is JSON: {"command": "<name>", "args": [...], "settings": {...},
-//           "line": "..."}. Output, if any, is written as one line of standard output.
+//           "line": "..."}. Output, if any, is written as one line of standard output. The kit has no
+//           helper for it: read the request with hammer_json.h.
 //   diagnose Checks paragraphs the editor sends for a check the manifest declares under
 //           [[diagnostics]]. Input is JSON: {"diagnostics": "<name>", "paragraphs": ["...", ...],
 //           "language": "en" or null, "settings": {...}}, paragraphs as plain text. Output is
 //           {"diagnostics": [{"paragraph": 0, "start": 4, "end": 11, "message": "...",
 //           "fixes": ["..."]}]}, start and end being UTF-8 byte offsets into the paragraph. A fix is a
 //           replacement, shown as itself, or {"replacement": "", "label": "Remove “the”"} where the
-//           replacement alone would not say what it does.
+//           replacement alone would not say what it does. A diagnostic with "severity": "suggestion" is
+//           something the user may want to change rather than a mistake. hammer_diagnose.h does both.
 #ifndef HAMMER_H
 #define HAMMER_H
 
@@ -95,19 +143,26 @@
 // The SDK release these headers are from, for a plugin that keeps a copy of them.
 #define HAMMER_KIT_VERSION "1.1.0"
 
-// What hammer_must_alloc reports; define it before including this header to say it for your plugin.
+// What hammer_must_alloc reports; define it before including this header to say it for your plugin:
+//
+//   #define HAMMER_OUT_OF_MEMORY "The story is too long for a style report"
 #ifndef HAMMER_OUT_OF_MEMORY
 #define HAMMER_OUT_OF_MEMORY "The plugin ran out of memory"
 #endif
 
-// Reports how far an action has got: fraction from 0 to 1, or negative when not known, and a line
-// saying what it is doing, or 0. Hammer shows it while the action runs. When the user has stopped the
-// run, the call does not return: the action ends there. Does nothing outside an action.
+// Reports how far an action has got: fraction from 0 to 1, sent to the thousandth, or negative when not
+// known, and a line saying what it is doing, or 0, cut short when long. Hammer shows it while the action
+// runs. When the user has stopped the run, the call does not return: the action ends there. Does nothing
+// outside an action or in a native build, and uses none of hammer_alloc's memory.
+//
+//   hammer_progress((double)i / (double)scene_count, "Reading scenes");
 void hammer_progress(double fraction, const char *message);
 
-// Scratch memory from the top of the module's linear memory, grown as needed. Nothing is freed on its
-// own: call hammer_alloc_reset() at the start of each export to reuse it. Returns 0 when the host's
-// memory limit is reached.
+// Scratch memory from the top of the module's linear memory, grown as needed, each block aligned to 8
+// bytes. Nothing is freed on its own: call hammer_alloc_reset() at the start of each export to reuse it. A
+// reset goes back to the last hammer_alloc_keep, or to the start without one, and what was given out after
+// that is given out again. hammer_alloc returns 0 when the host's memory limit is reached. Natively the
+// memory is one block of 64 MiB, as much as a plugin gets by default.
 void *hammer_alloc(uint64_t size);
 void hammer_alloc_reset(void);
 
@@ -115,10 +170,12 @@ void hammer_alloc_reset(void);
 // Memory kept is never reused, so keep what later calls need, such as a resource, early in a call.
 void hammer_alloc_keep(void);
 
-// Ends the call with message as its error.
+// Ends the call with message as its error, and does not return. Natively it prints
+// "hammer_fail: <message>" to stderr and aborts.
 __attribute__((noreturn)) void hammer_fail(const char *message);
 
-// hammer_alloc, or hammer_fail with HAMMER_OUT_OF_MEMORY.
+// hammer_alloc, or hammer_fail with HAMMER_OUT_OF_MEMORY. All the kit's own allocations use it (buffers, word
+// lists, resources, replies, decoded paragraphs), so running out of memory in one ends the call.
 void *hammer_must_alloc(uint64_t size);
 
 // Reads a file from the package's resources/ by its path there, such as "words/en.txt", into
@@ -130,12 +187,18 @@ const char *hammer_resource_load(const char *name, uint64_t *length);
 
 // A resource that is a list, such as a word list, read with hammer_resource_load: its lines, each
 // trimmed of spaces, tabs, and a \r, without blank lines and # comments, ending with a 0. Sets *count
-// to how many. Returns 0 when the package has no such file, or it is empty.
+// to how many. Returns 0 when the package has no such file, or it is empty. The lines and the list are in
+// hammer_alloc's memory, so they last for this call unless kept.
+//
+//   uint64_t count;
+//   const char **fillers = hammer_resource_lines("en/filter-words.txt", &count);
+//   if (fillers && hammer_word_in(text, word, fillers)) ...
 const char **hammer_resource_lines(const char *name, uint64_t *count);
 
 // A dispatch reply: json_length bytes of JSON at json, {"output": ...} or {"error": ...}, then, for an
-// operation whose descriptor says "bytes": "output", its bytes raw as the body, body_length of them at
-// body. body is 0 when the reply has none, as an error never does; an empty body is not 0.
+// operation whose descriptor (its entry in ops.list) says "bytes": "output", its bytes raw as the body,
+// body_length of them at body. body is 0 when the reply has none, as an error never does; an empty body is
+// not 0.
 typedef struct {
   const char *json;
   uint64_t json_length;
@@ -144,7 +207,8 @@ typedef struct {
 } HammerReply;
 
 // Splits a dispatch message of length bytes at its first 0x00 into its JSON, before it, and its body,
-// after it. JSON never holds a raw 0x00, so the first one ends it; without one there is no body.
+// after it. JSON never holds a raw 0x00, so the first one ends it; without one there is no body. Both point
+// into message: it allocates nothing.
 static inline HammerReply hammer_reply_split(const char *message, uint64_t length) {
   HammerReply reply = {message, length, 0, 0};
   for (uint64_t i = 0; i < length; i++) {
@@ -160,56 +224,84 @@ static inline HammerReply hammer_reply_split(const char *message, uint64_t lengt
 
 #ifndef HAMMER_NATIVE
 
-// Raw progress report: a handle to {"fraction": 0.5, "message": "..."}, either key optional.
+// Raw progress report: a handle to {"fraction": 0.5, "message": "..."}, either key optional. Use
+// hammer_progress instead.
 EXTISM_IMPORT_USER("hammer_progress")
 extern void hammer_progress_report(ExtismHandle report);
 
-// Raw resource access: a handle to the resource the handle name names, or 0 when there is none.
+// Raw resource access: a handle to the resource the handle name names, or 0 when there is none. Use
+// hammer_resource_load instead.
 EXTISM_IMPORT_USER("hammer_resource")
 extern ExtismHandle hammer_resource(ExtismHandle name);
 
-// Raw dispatch: request is a handle to {"operation": "<name>", "input": {...}}.
+// Raw dispatch: request is a handle to {"operation": "<name>", "input": {...}}, and the result one to the
+// reply. Either may have a body: a 0x00 after the JSON, then raw bytes. Use hammer_call or
+// hammer_call_with_bytes instead.
 EXTISM_IMPORT_USER("hammer_dispatch")
 extern ExtismHandle hammer_dispatch(ExtismHandle request);
 
-// The plugin's own cache, kept by Hammer between calls and runs. Keys and values are bytes. Hammer
-// may drop any value at any time: it keeps the most recently written, up to a total size, and clears
-// them all when the plugin is installed again or uninstalled. Nothing in it is synced or backed up.
-// A call still running on the old version during an install may write after the clear, so put a
-// version in keys whose values' format may change.
+// The largest key and the largest value, in bytes, of the plugin's own cache, which Hammer keeps between
+// calls and runs. Keys and values are bytes. Hammer may drop any value at any time: it keeps the most
+// recently written, up to a total size, and clears them all when the plugin is installed again or
+// uninstalled. Nothing in it is synced or backed up. A call still running on the old version during an
+// install may write after the clear, so put a version in keys whose values' format may change.
 #define HAMMER_CACHE_MAX_KEY 1024
 #define HAMMER_CACHE_MAX_VALUE (1024 * 1024)
 
-// Raw cache access: a handle to the key's value, or 0 when it has none.
+// Raw cache access: a handle to the key's value, or 0 when it has none. Use hammer_cache_read instead.
 EXTISM_IMPORT_USER("hammer_cache_get")
 extern ExtismHandle hammer_cache_get(ExtismHandle key);
 
 // Raw cache access: stores value under key, or removes the key when value is 0, as it is for an empty
-// value. A key or value over its limit ends the call with an error.
+// value. A key or value over its limit ends the call with an error. Use hammer_cache_write instead.
 EXTISM_IMPORT_USER("hammer_cache_set")
 extern void hammer_cache_set(ExtismHandle key, ExtismHandle value);
 
 // Runs a Hammer operation the manifest has permission for. input_json is the operation's input
-// object, e.g. {"project":"My Novel","id":12}. Returns a handle to the reply, one of:
+// object, e.g. {"project":"My Novel","id":12}, copied as given, so it must be valid JSON. Returns a handle
+// to the reply, for hammer_reply_read, one of:
+//
 //   {"output": {...}}
-//   {"error": {"kind": "NotFound" | "InvalidInput" | "PermissionDenied" | "Failed", "message": "..."}}
+//   {"error": {"kind": "<kind>", "message": "..."}}
+//
+// The kind is NotFound, InvalidInput, PermissionDenied, Unauthorized (the sync server rejected the stored
+// credentials), Busy (Hammer is busy with what the call needs, such as a project that is syncing; try again
+// shortly), or Failed.
+//
+// An operation whose descriptor says "bytes": "output", such as image.bytes, leaves "content" out of the
+// JSON and sends it raw after a 0x00. Such an operation needs Hammer 4.1: check ops.list first in a plugin
+// that also runs on an older one, where it is NotFound.
 ExtismHandle hammer_call(const char *operation, const char *input_json);
 
 // Runs an operation whose descriptor says "bytes": "input", such as image.add.bytes: input_json leaves
 // out "content", and length bytes at body follow it raw instead. Returns a handle to the reply, as
-// hammer_call does. Needs Hammer 4.1.
+// hammer_call does; for any other operation it is InvalidInput. Needs Hammer 4.1: check ops.list first in a
+// plugin that also runs on an older one, which has none of these operations and answers any request with a
+// body as InvalidInput rather than NotFound.
 ExtismHandle hammer_call_with_bytes(const char *operation, const char *input_json, const void *body, uint64_t length);
 
-// Reads a reply handle into hammer_alloc's memory, frees the handle, and splits the reply with
-// hammer_reply_split. An operation whose descriptor says "bytes": "output", such as image.bytes, sends
-// its bytes as the body.
+// Reads a reply handle from hammer_call or hammer_call_with_bytes into hammer_must_alloc's memory, frees the
+// handle, and splits the reply with hammer_reply_split. An operation whose descriptor says
+// "bytes": "output", such as image.bytes, sends its bytes as the body.
+//
+//   HammerReply reply = hammer_reply_read(hammer_call("image.bytes", "{\"project\":\"My Novel\",\"id\":3}"));
+//   if (!reply.body) hammer_fail("Could not read the image");
 HammerReply hammer_reply_read(ExtismHandle reply);
 
-// A handle to the value cached under key, or 0 when there is none. Free it with extism_free.
+// A handle to the value cached under key, or 0 when there is none or the key is over HAMMER_CACHE_MAX_KEY.
+// Free it with extism_free.
+//
+//   ExtismHandle value = hammer_cache_read("names:1", 7);
+//   if (value) {
+//     uint64_t size = extism_length(value);
+//     char *names = hammer_must_alloc(size);
+//     extism_load_from_handle(value, 0, names, size);
+//     extism_free(value);
+//   }
 ExtismHandle hammer_cache_read(const void *key, uint64_t key_length);
 
-// Caches length bytes of value under key; an empty value removes it. Returns 0, storing nothing, when
-// either is over its limit.
+// Caches length bytes of value under key, returning 1; an empty value removes it. Returns 0, storing
+// nothing, when either is over its limit.
 int hammer_cache_write(const void *key, uint64_t key_length, const void *value, uint64_t length);
 #endif // HAMMER_NATIVE
 

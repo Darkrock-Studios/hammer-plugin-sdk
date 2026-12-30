@@ -1,8 +1,9 @@
 // Image references in Markdown, needing no allocation, and an image's bytes read and written raw.
 // Hammer shows a project image as `![image](hammer://image/<id>)`, or with the destination in angle
-// brackets, `<hammer://image/<id>>`; the alt text means nothing. Get an image's bytes with
-// hammer_image_bytes, by its id. A reference may carry the image's layout after a `?`, `hammer://image/<id>?w=50&align=left`, which
-// hammer_image_layout reads, and an export's prose block for an image carries it as "width" and
+// brackets, `<hammer://image/<id>>`; the alt text means nothing. An export with `images = true` looks the id
+// up in its request's "images"; anything else gets an image's bytes with hammer_image_bytes, or as base64 with
+// image.get. A reference may carry the image's layout after a `?`, `hammer://image/<id>?w=50&align=left`,
+// which hammer_image_layout reads, and an export's prose block for an image carries it as "width" and
 // "align", which hammer_image_block_layout reads.
 //
 //   uint64_t at = 0;
@@ -15,9 +16,11 @@
 #include "hammer_out.h"
 #include "hammer_text.h"
 
+// What every image reference starts with, and its length in bytes.
 #define HAMMER_IMAGE_PREFIX "hammer://image/"
 #define HAMMER_IMAGE_PREFIX_LENGTH (sizeof HAMMER_IMAGE_PREFIX - 1)
 
+// Whether c is an ASCII letter, a digit, or `_`.
 static inline int hammer_image_word_byte(unsigned char c) {
   return hammer_is_ascii_letter((char)c) || hammer_is_digit((char)c) || c == '_';
 }
@@ -42,9 +45,9 @@ static inline int32_t hammer_image_digits(HammerText text, uint64_t start, uint6
   return (int32_t)id;
 }
 
-// Where a reference's id and its settings (what follows the `?`) are, as byte offsets into it. 0 when it
-// names no image: another scheme, an id that is empty, not all ASCII digits, or too large for an int32_t,
-// or settings holding anything but ASCII letters, digits, `=`, and `&`.
+// Where a reference's id and its settings (what follows the `?`) are, as byte offsets into it: sets *id,
+// *settings to where the settings start, or to the end of the digits when there are none, and *end to the
+// end of the destination. 0 when it names no image, as hammer_image_id says.
 static inline int hammer_image_split(HammerText reference, int32_t *id, uint64_t *settings, uint64_t *end) {
   uint64_t start = 0;
   *end = reference.length;
@@ -79,17 +82,20 @@ static inline int32_t hammer_image_id(HammerText reference) {
   return hammer_image_split(reference, &id, &settings, &end) ? id : -1;
 }
 
-// How an image is laid out on its line: width_percent, 1 to 100, of the text width, or 0 for the default
-// (70%), and the side it sits against. The default layout is all zeros.
+// The side an image sits against, for HammerImageLayout: CENTER is neither.
 #define HAMMER_IMAGE_ALIGN_CENTER 0
 #define HAMMER_IMAGE_ALIGN_LEFT 1
 #define HAMMER_IMAGE_ALIGN_RIGHT 2
 
+// How an image is laid out on its line. The default layout is all zeros.
 typedef struct {
+  // Its width, 1 to 100 percent of the text width, or 0 for the default (70%).
   int32_t width_percent;
+  // The side it sits against.
   int align; // HAMMER_IMAGE_ALIGN_*, where CENTER is the default
 } HammerImageLayout;
 
+// Whether length bytes of data are `literal`, which must be lower case, ignoring the ASCII case of data.
 static inline int hammer_image_text_is(const char *data, uint64_t length, const char *literal) {
   uint64_t i = 0;
   for (; i < length && literal[i]; i++) {
@@ -99,15 +105,19 @@ static inline int hammer_image_text_is(const char *data, uint64_t length, const 
   return i == length && !literal[i];
 }
 
+// The HAMMER_IMAGE_ALIGN_* that length bytes of data name: `left`, `right`, or CENTER for anything else.
 static inline int hammer_image_align(const char *data, uint64_t length) {
   if (hammer_image_text_is(data, length, "left")) return HAMMER_IMAGE_ALIGN_LEFT;
   if (hammer_image_text_is(data, length, "right")) return HAMMER_IMAGE_ALIGN_RIGHT;
   return HAMMER_IMAGE_ALIGN_CENTER;
 }
 
-// The layout a reference carries, `w` as a percentage from 1 to 100 and `align` as `left` or `right`.
-// A setting Hammer does not know, or a value out of range, is left at its default, as is the layout of
-// anything hammer_image_id reads no image from.
+// The layout a reference carries, `w` as a percentage from 1 to 100 and `align` as `left` or `right`, keys
+// and values in any ASCII case. A setting Hammer does not know, or a value out of range, is left at its
+// default, as is the layout of anything hammer_image_id reads no image from.
+//
+//   HammerImageLayout layout = hammer_image_layout((HammerText){"hammer://image/3?w=50&align=left", 32});
+//   // layout.width_percent == 50, layout.align == HAMMER_IMAGE_ALIGN_LEFT
 static inline HammerImageLayout hammer_image_layout(HammerText reference) {
   HammerImageLayout layout = {0, HAMMER_IMAGE_ALIGN_CENTER};
   int32_t id;
@@ -161,12 +171,13 @@ static inline HammerImageLayout hammer_image_block_layout(const char *block, uin
   return layout;
 }
 
-// The next image id a Markdown text refers to from byte *at on, moving *at past it; -1 when there are
-// no more. It finds them in images, angle-bracket destinations, reference definitions
-// (`[map]: hammer://image/3`), and code alike, as Hammer counts them, in order and once for each time
-// they appear. A reference is `hammer://image/` and its digits where no letter, digit, `_`, `+`, `.`,
-// or `-` comes just before it and no letter, digit, or `_` just after, so `hammer://image/12x` names
-// none. An id too large for an int32_t names none either.
+// The next image id a Markdown text refers to from byte *at on, moving *at past it; -1, with *at at the
+// text's end, when there are no more. Start with *at at 0. It finds them in images, angle-bracket
+// destinations, reference definitions (`[map]: hammer://image/3`), and code alike, as Hammer counts them, in
+// order and once for each time they appear. A reference is `hammer://image/` and its digits where no letter,
+// digit, `_`, `+`, `.`, or `-` comes just before it and no letter, digit, or `_` just after, so
+// `hammer://image/12x` names none. An id too large for an int32_t names none either. A layout after the id
+// changes nothing.
 static inline int32_t hammer_next_image_id(HammerText text, uint64_t *at) {
   uint64_t i = *at < text.length ? *at : text.length;
   while (i + HAMMER_IMAGE_PREFIX_LENGTH <= text.length) {
@@ -190,8 +201,8 @@ static inline int32_t hammer_next_image_id(HammerText text, uint64_t *at) {
   return -1;
 }
 
-// The image operations' inputs, without "content". Strings are JSON string contents, escapes and all,
-// as a request's are, so a project name read from one goes in as it is.
+// Appends key as given, such as `{"project":`, then value in quotes as it is, so value must already be JSON
+// string contents, escapes and all, as a request's strings are. The input writers below are built on it.
 static inline void hammer_image_put_string(HammerBuffer *out, const char *key, HammerText value) {
   hammer_put_text(out, key);
   hammer_put_char(out, '"');
@@ -199,7 +210,7 @@ static inline void hammer_image_put_string(HammerBuffer *out, const char *key, H
   hammer_put_char(out, '"');
 }
 
-// image.bytes's input, {"project":"Storm","id":3}.
+// Appends image.bytes's input, {"project":"Storm","id":3}.
 static inline void hammer_put_image_bytes_input(HammerBuffer *out, HammerText project, int64_t id) {
   hammer_image_put_string(out, "{\"project\":", project);
   hammer_put_text(out, ",\"id\":");
@@ -207,7 +218,7 @@ static inline void hammer_put_image_bytes_input(HammerBuffer *out, HammerText pr
   hammer_put_char(out, '}');
 }
 
-// image.add.bytes's input, {"project":"Storm","name":"Map","extension":"png"}.
+// Appends image.add.bytes's input, without "content", {"project":"Storm","name":"Map","extension":"png"}.
 static inline void hammer_put_image_add_input(HammerBuffer *out, HammerText project, HammerText name, HammerText extension) {
   hammer_image_put_string(out, "{\"project\":", project);
   hammer_image_put_string(out, ",\"name\":", name);
@@ -215,7 +226,7 @@ static inline void hammer_put_image_add_input(HammerBuffer *out, HammerText proj
   hammer_put_char(out, '}');
 }
 
-// image.replace.bytes's input, {"project":"Storm","id":3,"extension":"png"}.
+// Appends image.replace.bytes's input, without "content", {"project":"Storm","id":3,"extension":"png"}.
 static inline void hammer_put_image_replace_input(HammerBuffer *out, HammerText project, int64_t id, HammerText extension) {
   hammer_image_put_string(out, "{\"project\":", project);
   hammer_put_text(out, ",\"id\":");
@@ -226,7 +237,12 @@ static inline void hammer_put_image_replace_input(HammerBuffer *out, HammerText 
 
 #ifndef HAMMER_NATIVE
 // Image id's bytes, through image.bytes: the reply's body, in hammer_alloc's memory. When the call
-// fails, body is 0 and json holds the error. Needs Hammer 4.1 and image.bytes or content:read.
+// fails, body is 0 and json holds the error. project is JSON string contents, escapes and all, so a
+// request's goes in as it is. Needs the permission image.bytes or content:read, and Hammer 4.1: check
+// ops.list first in a plugin that also runs on an older one, where this is NotFound.
+//
+//   HammerReply image = hammer_image_bytes(request.project, 3);
+//   if (!image.body) hammer_fail("Could not read the image");
 static inline HammerReply hammer_image_bytes(HammerText project, int64_t id) {
   HammerBuffer input = {0};
   hammer_put_image_bytes_input(&input, project, id);
@@ -234,9 +250,11 @@ static inline HammerReply hammer_image_bytes(HammerText project, int64_t id) {
 }
 
 // Adds an image to the project from length bytes, through image.add.bytes. extension is jpg, jpeg,
-// png, webp, or svg, and must match the bytes. Returns a handle to the reply, as hammer_call does, whose
-// output is the new image, {"id":9,"name":"Map","extension":"png","inUse":false}. Needs Hammer 4.1 and
-// image.add.bytes or content:write.
+// png, webp, or svg, and must match the bytes. The strings are JSON string contents, as hammer_image_bytes
+// takes. Returns a handle to the reply, as hammer_call does, whose output is the new image,
+// {"id":9,"name":"Map","extension":"png","inUse":false}. Needs the permission image.add.bytes or
+// content:write, and Hammer 4.1: check ops.list first in a plugin that also runs on an older one, where
+// this is InvalidInput.
 static inline ExtismHandle hammer_image_add_bytes(HammerText project, HammerText name, HammerText extension,
                                                   const void *bytes, uint64_t length) {
   HammerBuffer input = {0};
@@ -245,8 +263,9 @@ static inline ExtismHandle hammer_image_add_bytes(HammerText project, HammerText
 }
 
 // Replaces image id's bytes with length bytes, keeping its id, through image.replace.bytes. extension
-// may differ from the image's current one. Returns a handle to the reply, as hammer_image_add_bytes
-// does. Needs Hammer 4.1 and image.replace.bytes or content:write.
+// may differ from the image's current one. Takes its strings and returns a handle to the reply as
+// hammer_image_add_bytes does. Needs the permission image.replace.bytes or content:write, and Hammer 4.1:
+// check ops.list first in a plugin that also runs on an older one, where this is InvalidInput.
 static inline ExtismHandle hammer_image_replace_bytes(HammerText project, int64_t id, HammerText extension,
                                                       const void *bytes, uint64_t length) {
   HammerBuffer input = {0};

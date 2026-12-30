@@ -25,12 +25,14 @@
 #include "hammer_base64.h"
 #include "hammer_out.h"
 
+// An archive being built. A zeroed one, (HammerArchive){0}, is empty and ready for files. A path given to the
+// functions below must keep the rules at the top of this header, or they call hammer_fail.
 typedef struct {
   // The reply so far: empty until a file is added.
   HammerBuffer json;
   // Each path added, as its length's 8 bytes and then its own, for refusing one added twice.
   HammerBuffer paths;
-  // Set by hammer_archive_finish, after which no file can be added.
+  // Set by hammer_archive_finish, after which adding a file calls hammer_fail.
   int finished;
 } HammerArchive;
 
@@ -69,7 +71,8 @@ static inline int hammer_archive_has(const HammerArchive *archive, const char *p
   return 0;
 }
 
-// Checks path and writes the file's entry up to the value of `key`.
+// Checks path, calling hammer_fail when it breaks a rule or was added already, and writes the file's entry
+// up to the value of `key`.
 static inline void hammer_archive_start(HammerArchive *archive, const char *path, const char *key) {
   if (archive->finished) hammer_fail("A file was added to an archive after hammer_archive_finish");
   uint64_t length = strlen(path);
@@ -131,7 +134,7 @@ static inline void hammer_archive_image(HammerArchive *archive, const char *path
 }
 
 // Ends the reply, once every file is added, and returns it for extism_output_buf, setting *length; a
-// second call returns it again. Calls hammer_fail when no file was added.
+// second call returns it again. Calls hammer_fail when no file was added, as does adding one after it.
 static inline const char *hammer_archive_finish(HammerArchive *archive, uint64_t *length) {
   if (!archive->json.length) hammer_fail("An archive needs at least one file");
   if (!archive->finished) hammer_put_text(&archive->json, "]}");
