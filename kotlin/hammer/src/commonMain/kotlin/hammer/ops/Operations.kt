@@ -33,7 +33,7 @@ import kotlinx.serialization.json.buildJsonObject
  * Every output field has a default, so a test's fake can return only the fields the plugin reads. An enum
  * value this kit doesn't know, from a later Hammer, reads as `Unknown`, which can't be sent.
  *
- * `image.bytes`, `image.add.bytes`, and `image.replace.bytes` carry a file's bytes raw, a third smaller than
+ * `image.bytes`, `image.add.bytes`, and `image.replace.bytes` carry a file's bytes raw, a quarter smaller than
  * base64. They need Hammer 4.1. On an older one, `image.bytes` fails as NotFound and the other two as
  * InvalidInput, so a plugin that also runs there checks `Hammer.ops.list()`, and falls back to `image.get`,
  * `image.add`, or `image.replace`.

@@ -195,8 +195,10 @@ class ActionRequest(
  * The action's input read into a `T`, a `@Serializable` class with a property per field of the page, named
  * for its key: a `String` for text or choice, a `Boolean` for bool, an `Int` for int, a `List<Int>` for
  * scenes (`Int?` with `multiple = false`), an [EntityRef] or null for entity (`List<EntityRef>` with
- * `multiple = true`), and a [PickedFile] or null for file (never null when required). A markdown field has
- * no value, so no property.
+ * `multiple = true`), and a [PickedFile] or null for file. A markdown field has no value, so no property.
+ *
+ * A required entity or file is null only in a change call, or one from a button with `validate = false`,
+ * which Hammer makes without checking the fields.
  */
 inline fun <reified T> ActionRequest.input(): T = json.decodeFromJsonElement(input)
 
@@ -554,8 +556,9 @@ data class EntityRef(val kind: String, val id: Int)
 /**
  * A file the user picked in a file field: [key] the field's, [name] without its directory, [extension]
  * lowercase and without the dot (`""` when it has none), and [size] in bytes. A plugin's input class reads
- * a file field as `PickedFile?`, or `PickedFile` when it is required; a value without all four keys, or
- * with one of the wrong type, fails to decode. [read] gets its bytes.
+ * a file field as `PickedFile?`, or as `PickedFile` when it is required and Hammer checks the fields before
+ * every call that reads it (see [input]); a value without all four keys, or with one of the wrong type,
+ * fails to decode. [read] gets its bytes.
  *
  * Only the action call given the file can read it: the next page, and a run restored with `keep`, start
  * with file fields empty, so keep what later calls need in the page's state or the cache.

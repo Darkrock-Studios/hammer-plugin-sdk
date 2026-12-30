@@ -491,7 +491,8 @@ impl Field {
 }
 
 /// A file the user picked in a `file` field, without its bytes, which [PickedFile::read] gets. Read a field
-/// as `Option<PickedFile>`, or `PickedFile` when it is required:
+/// as `Option<PickedFile>`, or as `PickedFile` when it is required and Hammer checks the fields before every
+/// call that reads it. A change call, or one from a button that skips the checks, can still have null:
 ///
 /// ```ignore
 /// #[derive(Deserialize)]

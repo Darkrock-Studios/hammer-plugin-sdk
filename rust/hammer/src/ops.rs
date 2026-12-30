@@ -15,7 +15,7 @@
 //! know, from a later Hammer, reads as `Unknown`, which Hammer rejects as an input.
 //!
 //! Binary content is `&[u8]` as an input and `Vec<u8>` in an output, carried as base64. `image::bytes`,
-//! `image::add::bytes`, and `image::replace::bytes` carry it raw instead, a third smaller, through
+//! `image::add::bytes`, and `image::replace::bytes` carry it raw instead, a quarter smaller, through
 //! [`crate::call_bytes`] and [`crate::call_with_bytes`]. They need Hammer 4.1. On an older one, `image::bytes`
 //! fails as NotFound and the other two as InvalidInput, so a plugin that also runs there checks
 //! `ops::ops::list()`, and falls back to `image::get`, `image::add`, or `image::replace`.
@@ -1035,7 +1035,7 @@ pub enum WriteMode {
     Unknown,
 }
 
-/// The optional inputs of [`fn@search`]; leave any out with `..Default::default()`.
+/// The optional inputs of [`search`](fn@search); leave any out with `..Default::default()`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct SearchOptions {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1060,7 +1060,7 @@ pub fn search(project: &str, query: &str, options: SearchOptions) -> crate::Resu
 pub mod account {
     use super::*;
 
-    /// The optional inputs of [`fn@status`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`status`](fn@status); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct AccountStatusOptions {
         /// Ask the server whether the stored token is still good; needs the network.
@@ -1183,7 +1183,7 @@ pub mod draft {
 pub mod entry {
     use super::*;
 
-    /// The optional inputs of [`fn@create`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`create`](fn@create); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct EntryCreateOptions {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -1221,7 +1221,7 @@ pub mod entry {
         crate::call("entry.delete", &Input { project, id })
     }
 
-    /// The optional inputs of [`fn@list`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`list`](fn@list); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct EntryListOptions {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -1255,7 +1255,7 @@ pub mod entry {
         crate::call("entry.read", &Input { project, id })
     }
 
-    /// The optional inputs of [`fn@update`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`update`](fn@update); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct EntryUpdateOptions {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -1389,7 +1389,7 @@ pub mod idea {
         crate::call("idea.archive", &Input { id })
     }
 
-    /// The optional inputs of [`fn@create`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`create`](fn@create); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct IdeaCreateOptions {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -1422,7 +1422,7 @@ pub mod idea {
         crate::call("idea.delete", &Input { id })
     }
 
-    /// The optional inputs of [`fn@list`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`list`](fn@list); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct IdeaListOptions {
         /// True for only archived ideas, false for only active ones; omitted for both.
@@ -1453,7 +1453,7 @@ pub mod idea {
         crate::call("idea.unarchive", &Input { id })
     }
 
-    /// The optional inputs of [`fn@update`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`update`](fn@update); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct IdeaUpdateOptions {
         /// Left out, unchanged; empty, cleared.
@@ -1617,7 +1617,7 @@ pub mod image {
 pub mod note {
     use super::*;
 
-    /// The optional inputs of [`fn@create`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`create`](fn@create); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct NoteCreateOptions {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -1650,7 +1650,7 @@ pub mod note {
         crate::call("note.delete", &Input { project, id })
     }
 
-    /// The optional inputs of [`fn@list`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`list`](fn@list); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct NoteListOptions {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -1682,7 +1682,7 @@ pub mod note {
         crate::call("note.read", &Input { project, id })
     }
 
-    /// The optional inputs of [`fn@update`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`update`](fn@update); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct NoteUpdateOptions {
         /// Left out, the tags stay as they are.
@@ -1765,7 +1765,7 @@ pub mod project {
         crate::call("project.delete", &Input { project })
     }
 
-    /// The optional inputs of [`fn@export`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`export`](fn@export); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct ProjectExportOptions {
         /// Limits the export to these scenes; omitted exports the whole story.
@@ -1791,7 +1791,7 @@ pub mod project {
         crate::call("project.export", &Input { project, format, options })
     }
 
-    /// The optional inputs of [`fn@import`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`import`](fn@import); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct ProjectImportOptions {
         /// Left out, the title the file gives itself.
@@ -1903,7 +1903,7 @@ pub mod scene {
         crate::call("scene.archived", &Input { project })
     }
 
-    /// The optional inputs of [`fn@create`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`create`](fn@create); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct SceneCreateOptions {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -1943,7 +1943,7 @@ pub mod scene {
         crate::call("scene.delete", &Input { project, id })
     }
 
-    /// The optional inputs of [`fn@r#move`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`r#move`](fn@move); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct SceneMoveOptions {
         /// The group to move into; left out, the top level.
@@ -2015,7 +2015,7 @@ pub mod scene {
         crate::call("scene.unarchive", &Input { project, id })
     }
 
-    /// The optional inputs of [`fn@write`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`write`](fn@write); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct SceneWriteOptions {
         /// The new draft's name, in draft mode only.
@@ -2056,7 +2056,7 @@ pub mod scene {
             crate::call("scene.meta.read", &Input { project, id })
         }
 
-        /// The optional inputs of [`fn@write`]; leave any out with `..Default::default()`.
+        /// The optional inputs of [`write`](fn@write); leave any out with `..Default::default()`.
         #[derive(Debug, Clone, Default, PartialEq, Serialize)]
         pub struct SceneMetaWriteOptions {
             #[serde(skip_serializing_if = "Option::is_none")]
@@ -2087,7 +2087,7 @@ pub mod scene {
     pub mod read {
         use super::*;
 
-        /// The optional inputs of [`fn@many`]; leave any out with `..Default::default()`.
+        /// The optional inputs of [`many`](fn@many); leave any out with `..Default::default()`.
         #[derive(Debug, Clone, Default, PartialEq, Serialize)]
         pub struct SceneReadManyOptions {
             /// A group whose scenes, at any depth, to read.
@@ -2122,7 +2122,7 @@ pub mod scene {
     pub mod references {
         use super::*;
 
-        /// The optional inputs of [`fn@set`]; leave any out with `..Default::default()`.
+        /// The optional inputs of [`set`](fn@set); leave any out with `..Default::default()`.
         #[derive(Debug, Clone, Default, PartialEq, Serialize)]
         pub struct SceneReferencesSetOptions {
             #[serde(skip_serializing_if = "Option::is_none")]
@@ -2155,7 +2155,7 @@ pub mod scene {
 pub mod stats {
     use super::*;
 
-    /// The optional inputs of [`fn@activity`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`activity`](fn@activity); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct StatsActivityOptions {
         /// First day included, in the device's time zone; omitted for no lower bound. An ISO 8601 date, such as `2026-03-01`.
@@ -2179,7 +2179,7 @@ pub mod stats {
         crate::call("stats.activity", &Input { project, options })
     }
 
-    /// The optional inputs of [`fn@project`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`project`](fn@project); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct StatsProjectOptions {
         /// Recalculate even when the cached statistics are current.
@@ -2200,7 +2200,7 @@ pub mod stats {
         crate::call("stats.project", &Input { project, options })
     }
 
-    /// The optional inputs of [`fn@sessions`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`sessions`](fn@sessions); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct StatsSessionsOptions {
         /// First day included, in the device's time zone; omitted for no lower bound. An ISO 8601 date, such as `2026-03-01`.
@@ -2258,7 +2258,7 @@ pub mod tag {
         crate::call("tag.find", &Input { project, tag })
     }
 
-    /// The optional inputs of [`fn@list`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`list`](fn@list); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct TagListOptions {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -2286,7 +2286,7 @@ pub mod tag {
 pub mod timeline {
     use super::*;
 
-    /// The optional inputs of [`fn@create`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`create`](fn@create); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct TimelineCreateOptions {
         /// Deprecated alias of label; label wins when both are given.
@@ -2349,7 +2349,7 @@ pub mod timeline {
         crate::call("timeline.delete", &Input { project, id })
     }
 
-    /// The optional inputs of [`fn@list`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`list`](fn@list); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct TimelineListOptions {
         /// The timeline's id; left out, or "main", the main timeline.
@@ -2386,7 +2386,7 @@ pub mod timeline {
         crate::call("timeline.move", &Input { project, id, index })
     }
 
-    /// The optional inputs of [`fn@place`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`place`](fn@place); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct TimelinePlaceOptions {
         /// When it starts on the timeline's calendar, such as {"year": 97, "day": 210}; required on a dated timeline.
@@ -2433,7 +2433,7 @@ pub mod timeline {
         crate::call("timeline.read", &Input { project, id })
     }
 
-    /// The optional inputs of [`fn@set`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`set`](fn@set); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct TimelineSetOptions {
         /// A plain event's own title.
@@ -2476,7 +2476,7 @@ pub mod timeline {
         crate::call("timeline.set", &Input { project, id, options })
     }
 
-    /// The optional inputs of [`fn@update`]; leave any out with `..Default::default()`.
+    /// The optional inputs of [`update`](fn@update); leave any out with `..Default::default()`.
     #[derive(Debug, Clone, Default, PartialEq, Serialize)]
     pub struct TimelineUpdateOptions {
         /// Deprecated alias of label; label wins when both are given.
@@ -2523,7 +2523,7 @@ pub mod timeline {
     pub mod def {
         use super::*;
 
-        /// The optional inputs of [`fn@create`]; leave any out with `..Default::default()`.
+        /// The optional inputs of [`create`](fn@create); leave any out with `..Default::default()`.
         #[derive(Debug, Clone, Default, PartialEq, Serialize)]
         pub struct TimelineDefCreateOptions {
             /// Left out, manual.
@@ -2581,7 +2581,7 @@ pub mod timeline {
             crate::call("timeline.settings.read", &Input { project })
         }
 
-        /// The optional inputs of [`fn@write`]; leave any out with `..Default::default()`.
+        /// The optional inputs of [`write`](fn@write); leave any out with `..Default::default()`.
         #[derive(Debug, Clone, Default, PartialEq, Serialize)]
         pub struct TimelineSettingsWriteOptions {
             /// A new name, which renames the timeline.

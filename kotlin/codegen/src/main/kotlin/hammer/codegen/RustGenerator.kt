@@ -18,7 +18,7 @@ private val MODULE_DOC = """
 	|know, from a later Hammer, reads as `Unknown`, which Hammer rejects as an input.
 	|
 	|Binary content is `&[u8]` as an input and `Vec<u8>` in an output, carried as base64. `image::bytes`,
-	|`image::add::bytes`, and `image::replace::bytes` carry it raw instead, a third smaller, through
+	|`image::add::bytes`, and `image::replace::bytes` carry it raw instead, a quarter smaller, through
 	|[`crate::call_bytes`] and [`crate::call_with_bytes`]. They need Hammer 4.1. On an older one, `image::bytes`
 	|fails as NotFound and the other two as InvalidInput, so a plugin that also runs there checks
 	|`ops::ops::list()`, and falls back to `image::get`, `image::add`, or `image::replace`.
@@ -80,7 +80,7 @@ class RustGenerator(private val api: Api) {
 		val optional = op.params.filterNot { it.required }
 		val options = pascalCase(op.name) + "Options"
 		if (optional.isNotEmpty()) {
-			doc(indent, "The optional inputs of [`fn@${ident(snakeCase(op.segments.last()))}`]; leave any out with `..Default::default()`.")
+			doc(indent, "The optional inputs of [`${ident(snakeCase(op.segments.last()))}`](fn@${snakeCase(op.segments.last())}); leave any out with `..Default::default()`.")
 			struct(options, optional, derives = "Debug, Clone, Default, PartialEq, Serialize", indent = indent)
 			line()
 		}

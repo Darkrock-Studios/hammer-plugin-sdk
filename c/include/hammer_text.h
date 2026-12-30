@@ -303,7 +303,8 @@ static inline int hammer_word_in(HammerText text, HammerWord word, const char *c
   return 0;
 }
 
-// Whether the word begins with `prefix`, as hammer_word_matches.
+// Whether the word begins with `prefix`, as hammer_word_matches, except that only as many bytes of the word
+// as prefix has are compared: a U+2019 in the word does not match a straight apostrophe in prefix.
 static inline int hammer_word_starts_with(HammerText text, HammerWord word, const char *prefix) {
   uint64_t n = strlen(prefix);
   return hammer_word_length(word) >= n &&
