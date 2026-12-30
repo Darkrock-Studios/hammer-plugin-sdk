@@ -8,17 +8,22 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
-// Requests to a service on the user's own Hammer sync server, such as `languagetool`. Hammer sends
-// them as the signed-in user, so the plugin never holds their credentials, and only to the services
-// the manifest names under `permissions.hammerServer`. hammer.languagetool has typed functions for
-// the `languagetool` service.
-
+/** A service's response to [serverRequest]: its HTTP [status], and its [body] as text. */
 class ServerResponse(val status: Int, val body: String) {
+	/** Whether [status] is from 200 to 299. */
 	val isSuccess: Boolean get() = status in 200..299
 
 	/**
-	 * What a status other than success means, with the message the sync server gave for the user when
-	 * it gave one; null on success.
+	 * What a status other than success means, to throw; null on success. 429 is
+	 * [RateLimited][ServerErrorKind.RateLimited], any other 4xx [Rejected][ServerErrorKind.Rejected], and
+	 * anything else [ServiceFailed][ServerErrorKind.ServiceFailed]. The message is the `displayMessage` the
+	 * sync server gave for the user, when the body is JSON with one, or else `The service replied <status>`
+	 * and the body's first 200 characters.
+	 *
+	 * ```
+	 * val response = serverRequest("languagetool", "GET", "/v2/languages", mapOf("Accept" to "application/json"))
+	 * response.error()?.let { throw it }
+	 * ```
 	 */
 	fun error(): ServerException? {
 		if (isSuccess) return null
@@ -57,17 +62,29 @@ enum class ServerErrorKind(internal val wire: String?) {
 	/** The service refused the request, such as one too large or in a language it doesn't check: 4xx. */
 	Rejected(null),
 
-	/** The service failed, or the sync server couldn't reach it: 5xx. */
+	/** The service failed, or the sync server couldn't reach it: 5xx, or any other status that is not success. */
 	ServiceFailed(null),
 }
 
+/** A failed request to a service, and why: [kind]. The user sees its message when it escapes the plugin. */
 class ServerException(val kind: ServerErrorKind, message: String) : Exception(message)
 
 /**
- * Sends a request to [service], at [path] under it (such as `/v2/check`), and waits for its response.
- * [method] is `GET` or `POST`; only `Content-Type` and `Accept` headers are sent. A response of any
- * status is returned; [ServerResponse.error] says what one other than success means. Throws
- * [ServerException] when there is no response.
+ * Sends a request to [service] on the user's own Hammer sync server, such as `languagetool`, at [path]
+ * under it (such as `/v2/check`), and waits for its response. [method] is `GET` or `POST`. Hammer sends
+ * only the `Content-Type` and `Accept` [headers], dropping any others, and an empty [body] is sent as none.
+ * A response of any status is returned; [ServerResponse.error] says what one other than success means.
+ * Throws [ServerException] when there is no response.
+ *
+ * Hammer sends it as the signed-in user, so the plugin never holds their credentials, and only to the
+ * services the manifest names:
+ *
+ * ```
+ * [permissions]
+ * hammerServer = ["languagetool"]
+ * ```
+ *
+ * [hammer.languagetool.LanguageTool] has typed functions for the `languagetool` service.
  */
 fun serverRequest(
 	service: String,

@@ -21,24 +21,46 @@ import net.peanuuutz.tomlkt.TomlNull
 import net.peanuuutz.tomlkt.TomlTable
 
 /**
- * Runs an action's handler in a JVM test as Hammer runs it. [open] shows the manifest's
- * `[[actions.field]]`s, read from the plugin's `manifest.toml` unless [fields] are given, or calls at once
- * when there are none. [fill] sets a field, [run] presses Run on the manifest's page, and [press] presses
- * a page's button. Before calling, Hammer's own checks run (required, an int's bounds, a choice's options,
- * an entity's kinds, a file's size and extension) unless the button has `validate = false`; what they find
- * is in [errors], and the handler is not called. With no project to look in, it cannot check that an
- * entity's picks exist, or their entry types and tags, so a test fills in what the user could pick. Each
- * call carries the page's values and its state, and its reply is applied as Hammer would: errors keep the
- * page, its values, and its state; a page replaces the one showing; and `open`, or a reply with none of
- * these, ends the action. Errors from a call made with no page showing end it too, their messages joining
- * [messages]. A reply Hammer would refuse, such as one with state over 1 MiB, throws.
+ * Runs an action's handler in a JVM test as Hammer runs it. [handle] is the function the `action` export
+ * calls, such as `::wave`, and [action] the action's name in the manifest; [project], [settings],
+ * [context], and [locale] go in each request. [open] shows the manifest's `[[actions.field]]`s, read from
+ * the plugin's `manifest.toml` unless [fields] are given, or calls at once when there are none. [fill] sets
+ * a field, [run] presses Run on the manifest's page, and [press] presses a page's button.
  *
- * A file field is filled with a name and bytes; during each call the driver answers `action.file` with
- * them, so [PickedFile.read] works, and passes every other operation on to [host].
+ * ```
+ * val wave = ActionDriver("wave", ::wave, project = "Storm").open()
+ * wave.fill("name", "Mara").press("next")
+ * assertEquals("Mara", wave.state<Wave>()?.name)
+ * wave.fill("times", 2).press("wave")
+ * assertEquals(listOf("Mara waved 2 times"), wave.messages)
+ * ```
  *
- *     val wave = ActionDriver("wave", ::wave).open()
- *     wave.fill("name", "Mara").press("next")
- *     assertEquals("Mara", wave.state<Wave>()?.name)
+ * Before calling, Hammer's own checks run (required, an int's bounds, a choice's options, an entity's
+ * kinds, a file's size and extension) unless the button has `validate = false` or a change makes the call;
+ * what they find is in [errors], and the handler is not called. With no project to look in, it cannot check
+ * that an entity's picks exist, or their entry types and tags, so a test fills in what the user could pick.
+ *
+ * Each call carries the page's values and its state, and its reply is applied as Hammer would: errors keep
+ * the page, its values, and its state; a page replaces the one showing; `open` ends the action; and a reply
+ * with none of these ends it too or, after a change call ([ActionReply.Field.onChange]), leaves the page as
+ * it was. A page replacing the manifest's after a change call keeps its Run. Errors from
+ * a call made with no page showing end the action too, their messages joining [messages].
+ *
+ * During each call the driver answers `action.file` with the files filled in, so [PickedFile.read] works,
+ * and passes every other operation on to [host].
+ *
+ * A reply Hammer would refuse throws [IllegalStateException]:
+ *
+ * - a field of an unknown type, or with no label unless it is markdown
+ * - `onChange` on a field that is not a bool, choice, scenes, or entity
+ * - a markdown field with blank markdown
+ * - a choice with no options
+ * - an entity field with an unknown kind or entry type, entry types without `entry` among its kinds, or a
+ *   default that is not an item (a list of them with `multiple`)
+ * - a file field with an extension that is not 1 to 16 lowercase letters and digits, a `maxMib` outside 1
+ *   to 32, a default, or `multiple`
+ * - state over 1 MiB
+ * - an `open` to an unknown place
  */
 class ActionDriver(
 	private val action: String,
@@ -55,7 +77,10 @@ class ActionDriver(
 
 	private val _values = mutableMapOf<String, JsonElement>()
 
-	/** The page's values by field key, as the next call's input carries them. */
+	/**
+	 * The page's values by field key, as the next call's input carries them. A new page's start at each
+	 * field's default, or its type's empty value; a markdown field has none.
+	 */
 	val values: Map<String, JsonElement> get() = _values
 
 	/**
@@ -67,19 +92,20 @@ class ActionDriver(
 
 	private val _messages = mutableListOf<String>()
 
-	/** Every reply's message, in order. */
+	/** Every reply's message, in order, across every run. */
 	val messages: List<String> get() = _messages
 
 	/** What the action ended by opening, if it did. */
 	var opened: ActionReply.Open? = null
 		private set
 
+	/** Whether the action has ended. */
 	var ended = false
 		private set
 
 	private val _requests = mutableListOf<ActionRequest>()
 
-	/** Every request the handler was called with, in order. */
+	/** Every request the handler was called with, in order, across every run. */
 	val requests: List<ActionRequest> get() = _requests
 
 	// The bytes of the files picked in the page's file fields, by key.
@@ -88,7 +114,10 @@ class ActionDriver(
 	private var onManifestPage = false
 	private var resumed = false
 
-	/** Opens the action, as from its menu item: a fresh run, whatever came before. */
+	/**
+	 * Opens the action, as from its menu item: a fresh run, whatever came before. Throws
+	 * [IllegalStateException] when Hammer would refuse the manifest's fields.
+	 */
 	fun open(): ActionDriver {
 		page = null
 		_values.clear()
@@ -103,10 +132,13 @@ class ActionDriver(
 		return this
 	}
 
+	/** Sets a text field to this text, or a choice to the option with this value. */
 	fun fill(key: String, value: String) = fill(key, JsonPrimitive(value))
 
+	/** Sets a bool field. */
 	fun fill(key: String, value: Boolean) = fill(key, JsonPrimitive(value))
 
+	/** Sets an int field, or a scenes field of one scene to this id. */
 	fun fill(key: String, value: Int) = fill(key, JsonPrimitive(value))
 
 	/** Sets a scenes field to these scene ids. */
@@ -120,8 +152,15 @@ class ActionDriver(
 	fun fill(key: String, value: List<EntityRef>) = fill(key, json.encodeToJsonElement(value))
 
 	/**
-	 * Sets a file field to a file named [fileName] holding [content], as if the user picked it: its value is
-	 * the [PickedFile] Hammer would send. `fill(key, JsonNull)` clears it.
+	 * Sets a file field to a file named [fileName] holding [content], as if the user picked it: its value
+	 * is the [PickedFile] Hammer would send, whose [PickedFile.read] returns [content].
+	 * `fill(key, JsonNull)` clears it. Throws [IllegalArgumentException] for a field that is not a file
+	 * field.
+	 *
+	 * ```
+	 * val read = ActionDriver("read", ::readFile).open()
+	 * read.fill("file", "Notes.md", "Rain fell.".encodeToByteArray()).run()
+	 * ```
 	 */
 	fun fill(key: String, fileName: String, content: ByteArray): ActionDriver {
 		val type = showing().fields.find { it.key == key }?.type
@@ -132,7 +171,11 @@ class ActionDriver(
 		return this
 	}
 
-	/** Sets a field's value; on an `on_change` field, a new value calls the action as Hammer does. */
+	/**
+	 * Sets a field's value, as every other `fill` does through this one; on an [ActionReply.Field.onChange]
+	 * field, a new value calls the action as Hammer does. Throws [IllegalStateException] when no page is
+	 * showing, and [IllegalArgumentException] when the page has no field [key], or it is a markdown field.
+	 */
 	fun fill(key: String, value: JsonElement): ActionDriver {
 		val page = showing()
 		val field = page.fields.find { it.key == key }
@@ -145,7 +188,10 @@ class ActionDriver(
 		return this
 	}
 
-	/** Presses Run on the manifest's page, calling the action with no button. */
+	/**
+	 * Presses Run on the manifest's page, calling the action with no button. Throws [IllegalStateException]
+	 * on any other page, which [press] is for.
+	 */
 	fun run(): ActionDriver {
 		showing()
 		check(onManifestPage) { "Run is only on the manifest's page; press one of this page's buttons" }
@@ -153,6 +199,10 @@ class ActionDriver(
 		return this
 	}
 
+	/**
+	 * Presses the page's button [id], calling the action once Hammer's checks pass, or without them when
+	 * the button has `validate = false`. Throws [IllegalStateException] when the page has no such button.
+	 */
 	fun press(id: String): ActionDriver {
 		val page = showing()
 		val button = page.buttons.find { it.id == id }
@@ -308,8 +358,13 @@ class ActionDriver(
 		private val ENTRY_TYPES = setOf("person", "place", "thing", "event", "idea")
 
 		/**
-		 * The `[[actions.field]]`s of [action] in [manifest], by default the plugin's own, since Gradle runs
-		 * tests in the project's directory. None when there is no such file.
+		 * The `[[actions.field]]`s of [action] in [manifest], by default the plugin's own, since Gradle
+		 * runs tests in the project's directory. None when there is no such file; throws
+		 * [IllegalStateException] when it has no such action.
+		 *
+		 * ```
+		 * assertTrue(ActionDriver.manifestFields("meet").isEmpty())
+		 * ```
 		 */
 		fun manifestFields(action: String, manifest: File = File("manifest.toml")): List<ActionReply.Field> {
 			if (!manifest.isFile) return emptyList()

@@ -16,6 +16,14 @@ data class Word(val text: String, val start: Int, val end: Int)
  *
  * Letters come from a table of Unicode 17, the same one the Rust kit's `words` and the C kit's
  * `hammer_words` use, so all three split text the same way.
+ *
+ * Kotlin/Wasm's `Regex` is slow in Hammer's interpreter, so search text with this and String's own functions:
+ *
+ * ```
+ * text.words().filter { it.text.equals("very", ignoreCase = true) }.map { word ->
+ * 	Diagnostic(paragraph, word.start, word.end, "“Very” rarely helps", listOf(Fix("", "Remove “very”")))
+ * }
+ * ```
  */
 fun String.words(): List<Word> {
 	val words = mutableListOf<Word>()

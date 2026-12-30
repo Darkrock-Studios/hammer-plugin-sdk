@@ -34,6 +34,29 @@ private val OPERATION_VALUE = MemberName("hammer", "operationValue")
 private val CALL_BYTES = MemberName("hammer", "callBytes")
 private const val HEADER = "Generated from api/operations.json by kotlin/codegen: regenerate rather than edit."
 
+private val ROOT_KDOC = """
+	|Hammer's operations, typed. Each function runs one operation, as [hammer.call] would, and throws
+	|[hammer.OperationException] when it fails. A plugin may call only those its manifest's
+	|`[permissions]` ask for: each function's documentation names what it needs.
+	|
+	|Functions are grouped as operations are named: `scene.meta.write` is `Hammer.scene.meta.write`. An
+	|optional input defaults to null, which leaves it out.
+	|
+	|```
+	|val words = Hammer.scene.read(request.project, id = 12).wordCount
+	|val people = Hammer.entry.list(request.project, type = EntryKind.Person).entries
+	|```
+	|
+	|Every output field has a default, so a test's fake can return only the fields the plugin reads. An enum
+	|value this kit doesn't know, from a later Hammer, reads as `Unknown`, which can't be sent.
+	|
+	|`image.bytes`, `image.add.bytes`, and `image.replace.bytes` carry a file's bytes raw, a third smaller than
+	|base64. They need Hammer 4.1. On an older one, `image.bytes` fails as NotFound and the other two as
+	|InvalidInput, so a plugin that also runs there checks `Hammer.ops.list()`, and falls back to `image.get`,
+	|`image.add`, or `image.replace`.
+	|
+""".trimMargin()
+
 /** Writes `hammer.ops`: a data class or enum for each type, and a function for each operation under [ROOT]. */
 class KotlinGenerator(private val api: Api) {
 	fun write(dir: File) {
@@ -114,11 +137,7 @@ class KotlinGenerator(private val api: Api) {
 			val name = if (path.isEmpty()) ROOT else path.joinToString("") { pascalCase(it) } + "Operations"
 			val builder = TypeSpec.objectBuilder(name).addModifiers(KModifier.PUBLIC)
 			if (path.isEmpty()) {
-				builder.addKdoc(
-					"Hammer's operations, typed. Each function runs one operation, as [hammer.call] would, and throws\n" +
-						"[hammer.OperationException] when it fails. A plugin may call only those its manifest's\n" +
-						"`[permissions]` ask for: each function's documentation names what it needs.\n"
-				)
+				builder.addKdoc("%L", ROOT_KDOC)
 			} else {
 				group(path.dropLast(1)).addProperty(
 					PropertySpec.builder(path.last(), ClassName(PACKAGE, name), KModifier.PUBLIC)

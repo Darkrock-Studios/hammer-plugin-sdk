@@ -26,8 +26,9 @@ internal fun <T> operationValue(value: T, serializer: SerializationStrategy<T>):
 	json.encodeToJsonElement(serializer, value)
 
 /**
- * A generated enum's serializer. A value this kit doesn't know, such as an entry kind added in a later
- * Hammer, reads as [unknown] rather than failing the whole output; [unknown] can't be sent.
+ * A generated enum's serializer, public only for the generated code in `hammer.ops`. A value this kit
+ * doesn't know, such as an entry kind added in a later Hammer, reads as [unknown] rather than failing the
+ * whole output; [unknown] can't be sent.
  */
 abstract class OperationEnumSerializer<E : Enum<E>>(
 	serialName: String,
@@ -48,7 +49,10 @@ abstract class OperationEnumSerializer<E : Enum<E>>(
 	}
 }
 
-/** Binary content, such as an exported file or an image, which operations carry as base64 text. */
+/**
+ * Binary content, such as an exported file or an image, which operations carry as base64 text. Public only
+ * for the generated code in `hammer.ops`.
+ */
 object Base64Bytes : KSerializer<ByteArray> {
 	override val descriptor = PrimitiveSerialDescriptor("hammer.Base64Bytes", PrimitiveKind.STRING)
 

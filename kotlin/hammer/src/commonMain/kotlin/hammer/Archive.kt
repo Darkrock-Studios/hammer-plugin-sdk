@@ -10,11 +10,20 @@ import kotlin.io.encoding.Base64
  * `exporter`.
  *
  * A file is text, bytes, or one of the request's [ExportRequest.images] named by its id, whose bytes
- * Hammer writes itself, so forwarding the story's images sends none back.
+ * Hammer writes itself, so forwarding the story's images sends none back. Each adding function returns the
+ * archive, so calls chain.
  *
  * A path is relative, with `/` between its segments: not empty, not starting with `/`, no `\`, no empty
  * segment (so no `//` or trailing `/`), no `.` or `..` segment, and not a path already added. Adding a
  * file with any other path throws [IllegalArgumentException] naming it, as Hammer would refuse the reply.
+ *
+ * ```
+ * val archive = ExportArchive()
+ * request.chapters.forEachIndexed { i, chapter ->
+ * 	archive.text("chapters/${i + 1}.md", "# ${chapter.name}\n\n" + chapter.scenes.joinToString("\n\n"))
+ * }
+ * request.images.forEach { archive.image("images/${it.id}.${it.extension}", it) }
+ * ```
  */
 class ExportArchive {
 	private val files = mutableListOf<File>()
