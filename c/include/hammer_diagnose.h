@@ -1,13 +1,9 @@
 // A `diagnose` export for checks the manifest declares under [[diagnostics]]: the kit reads the
-// request and writes the reply, and the plugin defines two functions.
+// request and writes the reply, and the plugin defines two functions, hammer_diagnose_begin and
+// hammer_diagnose_paragraph, declared below.
 //
-//   int hammer_diagnose_begin(const HammerDiagnoseRequest *request);
-//     Called once per request; returns 0 to report nothing, say for a language it doesn't check.
-//   void hammer_diagnose_paragraph(HammerText paragraph);
-//     Called for each paragraph, as plain UTF-8, to report what it finds with hammer_report, or with
-//     hammer_suggest for what the writer may want to change.
-//
-// Include it after hammer.h. In the file that defines HAMMER_IMPLEMENTATION, it defines the export.
+// Include it after hammer.h. In the file that defines HAMMER_IMPLEMENTATION, it defines the export, which
+// resets hammer_alloc's memory, reads the input, and calls hammer_diagnose_run.
 #ifndef HAMMER_DIAGNOSE_H
 #define HAMMER_DIAGNOSE_H
 
@@ -16,8 +12,9 @@
 #include "hammer_out.h"
 #include "hammer_text.h"
 
+// A `diagnose` request without its paragraphs, which hammer_diagnose_paragraph is given one at a time.
 typedef struct {
-  // The [[diagnostics]] entry's name.
+  // The [[diagnostics]] entry's name, for telling several apart.
   HammerText name;
   // The project's language as sent, such as "en" or "en-US"; data is 0 when Hammer has none.
   HammerText language;
@@ -31,38 +28,56 @@ typedef struct {
   HammerText project;
 } HammerDiagnoseRequest;
 
-// A fix: replacement text for the diagnostic's range, shown as itself, or as label when given.
+// A fix: length bytes of replacement text for the diagnostic's range, shown as itself, or as label,
+// NUL-terminated, when given. Give a label when the replacement alone would not say what the fix does, such as
+// an empty one that removes a word.
 typedef struct {
   const char *replacement;
   uint64_t length;
   const char *label;
 } HammerFix;
 
+// The plugin defines this. Called once per request, before any paragraph, to read the settings and language;
+// returns 0 to report nothing, say for a language it doesn't check. Not called for a request without the
+// "paragraphs" key.
+//
+//   int hammer_diagnose_begin(const HammerDiagnoseRequest *request) {
+//     long_sentence_words = hammer_setting_int(request, "longSentenceWords", 40);
+//     return hammer_language_is(request, "en");
+//   }
 int hammer_diagnose_begin(const HammerDiagnoseRequest *request);
+// The plugin defines this. Called for each paragraph, as plain UTF-8 decoded from the JSON into
+// hammer_must_alloc's memory, to report what it finds: a mistake with hammer_report, or something the user
+// may want to change with hammer_suggest.
 void hammer_diagnose_paragraph(HammerText paragraph);
 
-// Reports bytes [start, end) of the current paragraph with a message and any fixes: a mistake, with a
-// wavy underline.
+// Reports bytes [start, end) of the current paragraph with a NUL-terminated message and fix_count fixes, 0
+// for none: a mistake, with a wavy underline. Call it only from hammer_diagnose_paragraph. The strings are
+// copied at once, so they need not outlive the call.
 void hammer_report(uint64_t start, uint64_t end, const char *message, const HammerFix *fixes, uint32_t fix_count);
-// As hammer_report, for something the writer may want to change: a quieter, dotted underline.
+// As hammer_report, for something the user may want to change: a quieter, dotted underline. The reply gives
+// it "severity": "suggestion".
 void hammer_suggest(uint64_t start, uint64_t end, const char *message, const HammerFix *fixes, uint32_t fix_count);
 
-// hammer_report with one plain fix, or none when replacement is 0.
+// hammer_report with one plain fix of length bytes, or none when replacement is 0.
+//
+//   hammer_report_fix(a.start, b.end, "Repeated word", text.data + a.start, hammer_word_length(a));
 static inline void hammer_report_fix(uint64_t start, uint64_t end, const char *message, const char *replacement,
                                      uint64_t length) {
   HammerFix fix = {replacement, length, 0};
   hammer_report(start, end, message, replacement ? &fix : 0, replacement ? 1 : 0);
 }
 
-// hammer_suggest with one plain fix, or none when replacement is 0.
+// hammer_suggest with one plain fix of length bytes, or none when replacement is 0.
 static inline void hammer_suggest_fix(uint64_t start, uint64_t end, const char *message, const char *replacement,
                                       uint64_t length) {
   HammerFix fix = {replacement, length, 0};
   hammer_suggest(start, end, message, replacement ? &fix : 0, replacement ? 1 : 0);
 }
 
-// Reads a request and returns the reply. Call hammer_alloc_reset() first, keeping input out of
-// hammer_alloc's memory or allocated after the reset.
+// Reads a request and returns the reply, {"diagnostics": [...]}, in hammer_alloc's memory, setting
+// *reply_length; a malformed request calls hammer_fail. The export and hammer_test.h's HAMMER_EXPECT call it.
+// Call hammer_alloc_reset() first, keeping input out of hammer_alloc's memory or allocated after the reset.
 const char *hammer_diagnose_run(const char *input, uint64_t size, uint64_t *reply_length);
 
 // Finds a setting's value in the request, for hammer_json to read; 0 when it's not there.
@@ -70,6 +85,7 @@ static inline int hammer_setting(const HammerDiagnoseRequest *request, const cha
   return hammer_json_find(request->settings.data, request->settings.length, key, json);
 }
 
+// A bool setting's value, or fallback when it is missing or of another type.
 static inline int hammer_setting_bool(const HammerDiagnoseRequest *request, const char *key, int fallback) {
   HammerJson json;
   if (!hammer_setting(request, key, &json)) return fallback;
@@ -77,6 +93,7 @@ static inline int hammer_setting_bool(const HammerDiagnoseRequest *request, cons
   return c == 't' || c == 'f' ? hammer_json_bool(&json) : fallback;
 }
 
+// An int setting's value, or fallback when it is missing or of another type.
 static inline int64_t hammer_setting_int(const HammerDiagnoseRequest *request, const char *key, int64_t fallback) {
   HammerJson json;
   if (!hammer_setting(request, key, &json)) return fallback;
@@ -84,7 +101,8 @@ static inline int64_t hammer_setting_int(const HammerDiagnoseRequest *request, c
   return c == '-' || hammer_is_digit(c) ? hammer_json_int(&json) : fallback;
 }
 
-// Whether the request's language is `code` ("en"), with or without a region ("en-US", "en_GB").
+// Whether the request's language is `code` ("en"), with or without a region ("en-US", "en_GB"), ignoring the
+// language's case; code must be lower case.
 static inline int hammer_language_is(const HammerDiagnoseRequest *request, const char *code) {
   HammerText language = request->language;
   uint64_t n = strlen(code);

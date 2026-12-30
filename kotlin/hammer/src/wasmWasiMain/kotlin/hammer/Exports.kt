@@ -6,21 +6,34 @@ import kotlin.wasm.ExperimentalWasmInterop
 import kotlin.wasm.WasmImport
 import kotlinx.serialization.decodeFromString
 
-// Bodies for a plugin's exports, which must be top-level functions in the plugin itself:
-//
-//     @WasmExport
-//     fun action(): Int = action { request -> ActionReply.document(report(request.project)) }
-
 /**
  * The `export` export's body: [render] returns the file's bytes, or for a format whose manifest entry sets
- * `output = "archive"`, an [ExportArchive]'s `toJson().encodeToByteArray()`.
+ * `output = "archive"`, an [ExportArchive]'s `toJson().encodeToByteArray()`. See [run] for how to write an
+ * export.
  */
 fun exporter(render: (ExportRequest) -> ByteArray): Int = runBytes { render(json.decodeFromString(inputText())) }
 
-/** The `action` export's body: [handle] returns the reply, or null to end the action without a word. */
+/**
+ * The `action` export's body: [handle] returns the reply, or null for an empty one, which ends the action
+ * without a word or, after a change call ([ActionReply.Field.onChange]), leaves the page as it was. One
+ * export runs every action of the manifest:
+ *
+ * ```
+ * @WasmExport
+ * fun action(): Int = action { request ->
+ * 	when (request.action) {
+ * 		"greet" -> greet(request)
+ * 		else -> null
+ * 	}
+ * }
+ * ```
+ */
 fun action(handle: (ActionRequest) -> ActionReply?): Int = run { handle(json.decodeFromString(inputText()))?.toJson().orEmpty() }
 
-/** The `diagnose` export's body: [check] returns the issues in the request's paragraphs. */
+/**
+ * The `diagnose` export's body: [check] returns the issues in the request's paragraphs, which
+ * [diagnoseReply] writes.
+ */
 fun diagnose(check: (DiagnoseRequest) -> List<Diagnostic>): Int = run {
 	val request = json.decodeFromString<DiagnoseRequest>(inputText())
 	diagnoseReply(request.paragraphs, check(request))
@@ -30,12 +43,29 @@ fun diagnose(check: (DiagnoseRequest) -> List<Diagnostic>): Int = run {
 fun command(answer: (CommandRequest) -> String?): Int = run { answer(json.decodeFromString(inputText())).orEmpty() }
 
 /**
- * Runs an export's body: its output on success, and on failure the exception's message, which is what
- * the user sees.
+ * Runs an export's body: writes its output and returns 0, or on failure writes the exception's message,
+ * which is what the user sees, and returns 1. It catches any [Throwable], so even `TODO()` reports its
+ * message.
+ *
+ * [exporter], [action], [diagnose], and [command] are built on it; call it directly only for an export that
+ * reads its own [input]. A plugin has at most one export of each kind: a top-level function in its own
+ * `wasmWasiMain`, marked `@WasmExport`, named `export`, `action`, `diagnose`, or `command`, taking nothing
+ * and returning Int. JVM tests cannot call it, so test the function it wraps.
+ *
+ * ```
+ * @WasmExport
+ * fun export(): Int = exporter { helloExport(it).encodeToByteArray() }
+ *
+ * @WasmExport
+ * fun diagnose(): Int = diagnose(::findVery)
+ *
+ * @WasmExport
+ * fun command(): Int = command(::helloCommand)
+ * ```
  */
 fun run(body: () -> String): Int = runBytes { body().encodeToByteArray() }
 
-/** [run], for output that is not text. */
+/** [run], for output that is not text. Sets [host] to the Extism host, whatever it was before. */
 fun runBytes(body: () -> ByteArray): Int {
 	host = ExtismHost
 	val output = try {
@@ -49,9 +79,10 @@ fun runBytes(body: () -> ByteArray): Int {
 	return 0
 }
 
-/** The call's raw input. [exporter], [action], and [command] read it as their request. */
+/** The call's raw input. [exporter], [action], [diagnose], and [command] read it as their request. */
 fun input(): ByteArray = readKernel(inputLength().toInt(), ::inputLoadU64, ::inputLoadU8)
 
+/** The call's raw input as UTF-8 text, with anything malformed replaced. */
 fun inputText(): String = readKernelText(inputLength().toInt(), ::inputLoadU64, ::inputLoadU8)
 
 private object ExtismHost : HammerHost {

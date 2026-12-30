@@ -6,15 +6,18 @@
 //   HammerWord *words = hammer_words(text, &count);
 //   if (count > 1 && hammer_same_word(text, words[0], words[1])) ...
 //
-// Letters, combining marks, and the rest come from hammer_word_classes.h, a table of Unicode 17 that
-// the Kotlin and Rust kits split words with too. Case is known for ASCII, Latin-1, Latin Extended-A, and
-// Cyrillic; other letters have none.
+// Letters, combining marks, and the rest come from hammer_word_classes.h, a table of Unicode 17 that this
+// header includes and the Kotlin and Rust kits split words with too, so all three find the same words. Case
+// is known only for the letters hammer_lower and hammer_upper cover; other letters have none. Every
+// function here is static inline.
 #ifndef HAMMER_TEXT_H
 #define HAMMER_TEXT_H
 
 #include "hammer.h"
 #include "hammer_word_classes.h"
 
+// length bytes of UTF-8 at data, not necessarily NUL-terminated. A request's string that was not sent has
+// data 0.
 typedef struct {
   const char *data;
   uint64_t length;
@@ -26,6 +29,7 @@ typedef struct {
   uint64_t end;
 } HammerWord;
 
+// Tests and case changes for one ASCII byte. Any other byte is not a letter or digit, and comes back unchanged.
 static inline int hammer_is_lower(char c) { return c >= 'a' && c <= 'z'; }
 static inline int hammer_is_upper(char c) { return c >= 'A' && c <= 'Z'; }
 static inline int hammer_is_ascii_letter(char c) { return hammer_is_lower(c) || hammer_is_upper(c); }
@@ -70,14 +74,19 @@ static inline uint64_t hammer_encode(uint32_t code, char *out) {
   return 4;
 }
 
-// Latin Extended-A pairs capitals with the small letters after them, but from U+0139 to U+0148 and
-// U+0179 to U+017E a capital sits at each odd code point; 0 for its caseless letters.
+// For hammer_lower and hammer_upper, and for a code point in Latin Extended-A, U+0100 to U+017F, only: 1 for
+// a capital, -1 for a small letter, and 0 for one with no partner there, such as ĸ. Capitals come just
+// before their small letters, at even code points but from U+0139 to U+0148 and U+0179 to U+017E at odd ones.
 static inline int hammer_latin_a_capital(uint32_t code) {
   if (code == 0x130 || code == 0x131 || code == 0x138 || code == 0x149 || code == 0x17F) return 0;
   int odd = (code >= 0x139 && code <= 0x148) || (code >= 0x179 && code <= 0x17E);
   return (int)(code % 2) == odd ? 1 : -1;
 }
 
+// The code point in lower case. Case is known for ASCII, Latin-1, Latin Extended-A, and part of Cyrillic:
+// U+0400 to U+045F, which is the Russian, Ukrainian, Belarusian, Bulgarian, Serbian, and Macedonian alphabets
+// but for Ukrainian's Ґ, and U+0490 to U+04BF, from Ґ to ҿ. Any other comes back unchanged, such as
+// the Cyrillic from U+0460 to U+048F and from U+04C0 on, where Kazakh's Ә (U+04D8) is.
 static inline uint32_t hammer_lower(uint32_t code) {
   if (code < 0x80) return hammer_is_upper((char)code) ? code + 32 : code;
   if (code >= 0xC0 && code <= 0xDE && code != 0xD7) return code + 32;
@@ -89,6 +98,7 @@ static inline uint32_t hammer_lower(uint32_t code) {
   return code;
 }
 
+// The code point in upper case, for the letters hammer_lower covers; any other comes back unchanged.
 static inline uint32_t hammer_upper(uint32_t code) {
   if (code < 0x80) return hammer_is_lower((char)code) ? code - 32 : code;
   if (code >= 0xE0 && code <= 0xFE && code != 0xF7) return code - 32;
@@ -120,13 +130,15 @@ static inline uint32_t hammer_char_at(HammerText text, uint64_t i, uint64_t *len
   return hammer_decode(text.data + i, text.length - i, length);
 }
 
-// Whether the character at i is a capital, or a small letter with a capital.
+// Whether the character at i is a capital, one hammer_lower changes. A letter without case is neither this
+// nor hammer_lower_at.
 static inline int hammer_upper_at(HammerText text, uint64_t i) {
   uint64_t length;
   uint32_t code = hammer_char_at(text, i, &length);
   return hammer_lower(code) != code;
 }
 
+// Whether the character at i is a small letter, one hammer_upper changes.
 static inline int hammer_lower_at(HammerText text, uint64_t i) {
   uint64_t length;
   uint32_t code = hammer_char_at(text, i, &length);
@@ -148,11 +160,15 @@ static inline uint64_t hammer_char_length(HammerText text, uint64_t i) {
   return i + n > text.length ? 1 : n;
 }
 
-// What a code point is to hammer_words: letters make words, combining marks stay on the letter before
-// them, each ideograph (Han, kana, Bopomofo) is a word of its own, and a joiner between two letters stays
-// inside the word.
+// What a code point is to hammer_words: letters (HAMMER_LETTER) make words, combining marks (HAMMER_MARK)
+// stay on the letter before them, each ideograph (HAMMER_IDEOGRAPH: Han, kana, Bopomofo) is a word of its
+// own, and a joiner (HAMMER_JOINER) between two letters stays inside the word: an apostrophe, straight or
+// U+2019, the Catalan middle dot, Hebrew's geresh or gershayim, ZWNJ, ZWJ, or a soft hyphen. Everything else
+// (HAMMER_OTHER), digits and hyphens among it, ends a word.
 enum { HAMMER_OTHER, HAMMER_LETTER, HAMMER_MARK, HAMMER_IDEOGRAPH, HAMMER_JOINER };
 
+// A code point's word class, one of the constants above, from hammer_word_classes; HAMMER_OTHER for one it
+// does not list.
 static inline int hammer_word_class(uint32_t code) {
   if (code < 0x80) {
     if (hammer_is_ascii_letter((char)code)) return HAMMER_LETTER;
@@ -197,11 +213,11 @@ static inline int hammer_letter_before(HammerText text, uint64_t i) {
   return i > 0 && hammer_letter_at(text, hammer_char_before(text, i));
 }
 
-// The words of a text, as the Kotlin and Rust kits' words() find them: runs of letters with their
-// combining marks, and an apostrophe, the Catalan middle dot, Hebrew's geresh or gershayim, ZWNJ, ZWJ, or
-// a soft hyphen between two letters, so "don't" is one word. Digits, hyphens, and everything else end a
-// word. Chinese and Japanese put no spaces between words, so each of their characters is one. The list is
-// in hammer_must_alloc's memory.
+// The words of a text, as the Kotlin and Rust kits' words() find them, with *count set to how many: runs of
+// letters with their combining marks, and a joiner (see HAMMER_JOINER) between two letters, so "don't" is one
+// word. Digits, hyphens, and everything else end a word. Chinese and Japanese put no spaces between words, so
+// each ideograph is one, with any combining marks after it. The list is in hammer_must_alloc's memory, sized
+// for the most words the text could hold.
 static inline HammerWord *hammer_words(HammerText text, uint64_t *count) {
   HammerWord *words = hammer_must_alloc((text.length / 2 + 1) * sizeof(HammerWord));
   uint64_t n = 0;
@@ -231,6 +247,7 @@ static inline HammerWord *hammer_words(HammerText text, uint64_t *count) {
   return words;
 }
 
+// The word's length in bytes.
 static inline uint64_t hammer_word_length(HammerWord word) { return word.end - word.start; }
 
 // Whether the word is the first n bytes of `literal`, ignoring case unless `exact`. An apostrophe in the
@@ -262,16 +279,18 @@ static inline int hammer_word_matches_case(HammerText text, HammerWord word, con
   return at == word.end;
 }
 
+// hammer_word_matches_case, always ignoring case.
 static inline int hammer_word_matches(HammerText text, HammerWord word, const char *literal, uint64_t n) {
   return hammer_word_matches_case(text, word, literal, n, 0);
 }
 
-// Whether the word is `literal`, as hammer_word_matches.
+// Whether the word is the NUL-terminated `literal`, as hammer_word_matches.
 static inline int hammer_word_is(HammerText text, HammerWord word, const char *literal) {
   return hammer_word_matches(text, word, literal, strlen(literal));
 }
 
-// Whether the word is one of `literals`, a list ending with 0.
+// Whether the word is one of `literals`, a list ending with 0 such as hammer_resource_lines gives, each
+// compared as hammer_word_is does. Those whose first ASCII letter differs are passed over without a full match.
 static inline int hammer_word_in(HammerText text, HammerWord word, const char *const *literals) {
   if (word.end == word.start) return 0;
   char first = hammer_to_lower(text.data[word.start]);
@@ -284,12 +303,15 @@ static inline int hammer_word_in(HammerText text, HammerWord word, const char *c
   return 0;
 }
 
+// Whether the word begins with `prefix`, as hammer_word_matches, except that only as many bytes of the word
+// as prefix has are compared: a U+2019 in the word does not match a straight apostrophe in prefix.
 static inline int hammer_word_starts_with(HammerText text, HammerWord word, const char *prefix) {
   uint64_t n = strlen(prefix);
   return hammer_word_length(word) >= n &&
          hammer_word_matches(text, (HammerWord){word.start, word.start + n}, prefix, n);
 }
 
+// Whether two words of the text are the same, ignoring case.
 static inline int hammer_same_word(HammerText text, HammerWord a, HammerWord b) {
   uint64_t i = a.start, j = b.start;
   while (i < a.end && j < b.end) {
@@ -324,6 +346,11 @@ static inline int hammer_spaced(HammerText text, HammerWord a, HammerWord b) {
 // start of a sentence, and the rest as written, so "de el" can pass "de El Salvador". A word "*"
 // matches any word. A space in the phrase matches spaces or one hyphen between words, and a hyphen
 // matches only a hyphen.
+//
+//   uint64_t matched = hammer_match_phrase(text, words, count, i, "could of");
+//   if (matched) {
+//     hammer_report_fix(words[i].start, words[i + matched - 1].end, "Did you mean this?", "could have", 10);
+//   }
 static inline uint64_t hammer_match_phrase(HammerText text, const HammerWord *words, uint64_t count, uint64_t i,
                                            const char *phrase) {
   uint64_t matched = 0;

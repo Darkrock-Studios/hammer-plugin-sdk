@@ -7,6 +7,10 @@ private const val ESCAPED = "\\*_`[]<>#|~="
  * format it escaped: ``\ * _ ` [ ] < > # | ~ =`` anywhere, and at the start of a line, after any spaces,
  * a `-` or `+`, or the `.` or `)` after a number, which would start a list. The Rust kit's
  * `markdown_text` and the C kit's `hammer_put_markdown_text` escape the same way.
+ *
+ * ```
+ * ActionReply.document(scenes.joinToString("\n") { "- ${markdownText(it.name)}" })
+ * ```
  */
 fun markdownText(text: String): String = buildString(text.length) {
 	var lineStart = true

@@ -5,7 +5,8 @@
 //   int64_t count = hammer_input_int(&request, "count", 8);
 //
 // Strings in the request are JSON string contents as sent, escapes and all, so they go back into JSON as
-// they are; hammer_json_unescape decodes one for display. Every reply is written with one of the
+// they are; hammer_json_unescape decodes one for display. They point into the input, so allocate it after
+// hammer_alloc_reset and keep it as long as the request is used. Every reply is written with one of the
 // hammer_put_ writers below: a message, a document, a page of fields and buttons, errors, or an item to
 // open.
 //
@@ -23,19 +24,24 @@
 #include "hammer_out.h"
 #include "hammer_text.h"
 
+// An `action` request. input, settings, and state each hold a whole JSON value, for hammer_json_init or the
+// hammer_input functions to read. Any HammerText whose data is 0 was not sent.
 typedef struct {
   // The [[actions]] entry's name.
   HammerText action;
+  // The project's name.
   HammerText project;
   // The screen it was run from: project, scene, note, entry, or event.
   HammerText place;
   // The id of the item that screen shows, when has_id is set.
   int64_t id;
+  // Whether the screen shows an item; the project's does not.
   int has_id;
-  // The id of the button pressed; data is 0 on the first call, which opens the action or runs the
-  // manifest's [[actions.field]] page.
+  // The id of the button pressed. data is 0 on the first call, which opens the action or runs the manifest's
+  // [[actions.field]] page, and on a change call.
   HammerText button;
-  // The key of the on_change field whose change made this call; data is 0 for any other. Needs Hammer 4.1.
+  // The key of the on_change field whose change made this call, a change call; data is 0 for any other.
+  // HammerField's on_change says what such a call is sent and may reply. Needs Hammer 4.1.
   HammerText changed;
   // The UI's BCP 47 tag, for writing replies in the user's language; data is 0 when unknown.
   HammerText locale;
@@ -102,16 +108,27 @@ static inline int hammer_action_read(const char *text, uint64_t length, HammerAc
   return !json.error && request->action.data && request->project.data;
 }
 
-// Whether a request's string, such as its action or place, is literal.
+// Whether a request's string, such as its action, place, or button, is literal; 0 when it was not sent.
+//
+//   if (hammer_text_is(request.button, "next")) ...
 static inline int hammer_text_is(HammerText text, const char *literal) {
   return text.data && hammer_json_key_is(text.data, text.length, literal);
 }
 
 // Finds a field's value in the request's input, for hammer_json to read; 0 when it's not there.
+//
+//   HammerJson json;
+//   if (hammer_input(&request, "scenes", &json) && hammer_json_enter_array(&json)) {
+//     while (hammer_json_next_item(&json)) {
+//       int64_t id = hammer_json_int(&json);
+//       ...
+//     }
+//   }
 static inline int hammer_input(const HammerActionRequest *request, const char *key, HammerJson *json) {
   return hammer_json_find(request->input.data, request->input.length, key, json);
 }
 
+// A bool field's value, or fallback when it is missing or of another type.
 static inline int hammer_input_bool(const HammerActionRequest *request, const char *key, int fallback) {
   HammerJson json;
   if (!hammer_input(request, key, &json)) return fallback;
@@ -119,6 +136,7 @@ static inline int hammer_input_bool(const HammerActionRequest *request, const ch
   return c == 't' || c == 'f' ? hammer_json_bool(&json) : fallback;
 }
 
+// An int field's value, or fallback when it is missing or of another type.
 static inline int64_t hammer_input_int(const HammerActionRequest *request, const char *key, int64_t fallback) {
   HammerJson json;
   if (!hammer_input(request, key, &json)) return fallback;
@@ -135,8 +153,9 @@ static inline HammerText hammer_input_string(const HammerActionRequest *request,
 }
 
 // Reads the value at json, moving past it, as an entity field's pick, {"kind":"entry","id":12}: its kind
-// (scene, note, entry, or event) and id. 0 for null, or anything else that is not a pick. For a field
-// with multiple, step through its list with hammer_json_enter_array and hammer_json_next_item.
+// (scene, note, entry, or event) and id, and 1. 0, zeroing both, for null, or anything else that is not a
+// pick. For a field with multiple, step through its list with hammer_json_enter_array and
+// hammer_json_next_item, reading each with this.
 static inline int hammer_entity_read(HammerJson *json, HammerText *kind, int64_t *id) {
   *kind = (HammerText){0, 0};
   *id = 0;
@@ -165,7 +184,11 @@ static inline int hammer_entity_read(HammerJson *json, HammerText *kind, int64_t
   return 0;
 }
 
-// A single entity field's pick: its kind and id, and 1; 0 when the field is null or not there.
+// A single entity field's pick: its kind and id, and 1; 0, zeroing both, when the field is null or not there.
+//
+//   HammerText kind;
+//   int64_t id;
+//   if (hammer_input_entity(&request, "who", &kind, &id) && hammer_text_is(kind, "entry")) ...
 static inline int hammer_input_entity(const HammerActionRequest *request, const char *key, HammerText *kind, int64_t *id) {
   HammerJson json;
   if (hammer_input(request, key, &json)) return hammer_entity_read(&json, kind, id);
@@ -185,8 +208,8 @@ typedef struct {
 } HammerFile;
 
 // Reads the value at json, moving past it, as a file field's pick,
-// {"key":"book","name":"Book.zip","extension":"zip","size":3}. 0 for null, or anything else that is not
-// a file.
+// {"key":"book","name":"Book.zip","extension":"zip","size":3}, into *file, and returns 1. 0, zeroing *file,
+// for null, or anything else that is not a pick with all four keys.
 static inline int hammer_file_read(HammerJson *json, HammerFile *file) {
   *file = (HammerFile){0};
   if (hammer_json_peek(json) != '{') {
@@ -216,7 +239,7 @@ static inline int hammer_file_read(HammerJson *json, HammerFile *file) {
   return 0;
 }
 
-// A file field's pick, and 1; 0 when the field is null or not there.
+// A file field's pick, and 1; 0, zeroing *file, when the field is null or not there.
 static inline int hammer_input_file(const HammerActionRequest *request, const char *key, HammerFile *file) {
   HammerJson json;
   if (hammer_input(request, key, &json)) return hammer_file_read(&json, file);
@@ -224,7 +247,7 @@ static inline int hammer_input_file(const HammerActionRequest *request, const ch
   return 0;
 }
 
-// The input action.file takes for a picked file, {"key":"book"}.
+// Appends the input action.file takes for a picked file, {"key":"book"}; hammer_file_bytes is built on it.
 static inline void hammer_put_file_input(HammerBuffer *out, const HammerFile *file) {
   hammer_put_text(out, "{\"key\":\"");
   hammer_put(out, file->key.data, file->key.length);
@@ -232,9 +255,18 @@ static inline void hammer_put_file_input(HammerBuffer *out, const HammerFile *fi
 }
 
 #ifndef HAMMER_NATIVE
-// A picked file's bytes, through action.file: the reply's body, file->size bytes in hammer_alloc's
-// memory. Only the action call given the file can read it; in any other, body is 0 and json holds the
-// NotFound error. Needs Hammer 4.1.
+// A picked file's bytes, through action.file: the reply's body, file->size bytes in hammer_alloc's memory,
+// which Hammer has checked against the field's max_mib. Only the action call given the file can read it: the
+// next page, and a run restored with `keep`, start with file fields empty. In any other call, body is 0 and
+// json holds the NotFound error. Needs no permission. The bytes and what is made of them are in memory at
+// once, so for large files raise the manifest's `[limits] memory` by about twice max_mib. Needs Hammer 4.1.
+//
+//   HammerFile file;
+//   if (hammer_input_file(&request, "book", &file)) {
+//     HammerReply bytes = hammer_file_bytes(&file);
+//     if (!bytes.body) hammer_fail("Could not read the file");
+//     ...
+//   }
 static inline HammerReply hammer_file_bytes(const HammerFile *file) {
   HammerBuffer input = {0};
   hammer_put_file_input(&input, file);
@@ -242,23 +274,35 @@ static inline HammerReply hammer_file_bytes(const HammerFile *file) {
 }
 #endif // HAMMER_NATIVE
 
+// A field's type, which a reply writes as text, bool, int, choice, scenes, entity, file, or markdown.
+// HammerField says what value each has.
 typedef enum {
+  // Text, in the editor its format picks.
   HAMMER_FIELD_TEXT,
+  // On or off.
   HAMMER_FIELD_BOOL,
+  // A whole number, within min and max.
   HAMMER_FIELD_INT,
+  // One of its options.
   HAMMER_FIELD_CHOICE,
+  // Scenes of the project, or one when single.
   HAMMER_FIELD_SCENES,
+  // An item of the project, or several when multiple.
   HAMMER_FIELD_ENTITY,
-  // Needs Hammer 4.1.
+  // A file from the user's device. Needs Hammer 4.1: an older one refuses to install a plugin whose manifest
+  // has a file field, and fails to show a page with one.
   HAMMER_FIELD_FILE,
-  // Markdown shown among the fields, taking no input; it has a key and markdown only. Needs Hammer 4.1.
+  // Markdown shown among the fields, such as a heading for a group of them, taking no input, so it is not in
+  // the next request's. It has a key and markdown only. Needs Hammer 4.1, as a file field does.
   HAMMER_FIELD_MARKDOWN
 } HammerFieldType;
 
-// What edits a text field: an ordinary text field, or the scene editor's, whose value is markdown,
-// with its format bar or the extended one (highlight, task lists, tables).
+// What edits a text field: an ordinary text field (HAMMER_TEXT_PLAIN), or the scene editor's, whose value is
+// markdown, with its format bar (HAMMER_TEXT_RICH) or the extended one (HAMMER_TEXT_RICH_EXTENDED: highlight,
+// task lists, tables). A reply writes them as plain, rich, and rich-extended; plain, being 0, is left out.
 typedef enum { HAMMER_TEXT_PLAIN, HAMMER_TEXT_RICH, HAMMER_TEXT_RICH_EXTENDED } HammerTextFormat;
 
+// An option of a choice field: value is what is sent back, and label what the user sees.
 typedef struct {
   const char *value;
   const char *label;
@@ -274,17 +318,32 @@ typedef struct {
 //   static const char *const people[] = {"person"};
 //   HammerField who = {.type = HAMMER_FIELD_ENTITY, .key = "who", .label = "Who", .required = 1,
 //                      .kinds = entries, .kind_count = 1, .entry_types = people, .entry_type_count = 1};
+//
+// A markdown field heading a group, a choice that calls the action when it changes, and a file:
+//
+//   static const HammerOption parts[] = {{"noun", "Noun"}, {"verb", "Verb"}};
+//   static const char *const books[] = {"docx", "md"};
+//   HammerField fields[] = {
+//     {.type = HAMMER_FIELD_MARKDOWN, .key = "grammar", .markdown = "### Grammar"},
+//     {.type = HAMMER_FIELD_CHOICE, .key = "pos", .label = "Part of speech", .options = parts,
+//      .option_count = 2, .on_change = 1},
+//     {.type = HAMMER_FIELD_FILE, .key = "book", .label = "Manuscript", .required = 1, .extensions = books,
+//      .extension_count = 2, .max_mib = 16},
+//   };
 typedef struct {
+  // What it asks for.
   HammerFieldType type;
+  // Names the field in the next request's input, and in errors and changed; no two on a page may share one.
   const char *key;
-  // 0 only for a markdown field, which has none.
+  // What the user sees it called; 0 only for a markdown field, which has none.
   const char *label;
+  // A line of help shown under the field, or 0.
   const char *hint;
   // Text must not be blank, scenes empty, or an entity or file unpicked; Hammer checks before calling.
   int required;
   // The initial value as JSON, such as "true", "8", "\"elvish\"", "[3,4]", or
-  // "{\"kind\":\"entry\",\"id\":12}"; 0 for the type's own: false, min or 0, the first option, "", or
-  // none.
+  // "{\"kind\":\"entry\",\"id\":12}", written as given, so it must be valid; 0 for the type's own: false,
+  // min or 0, the first option, "", or none. A file field takes none.
   const char *default_json;
   // An int's bounds, each used when has_min or has_max is set.
   int64_t min;
@@ -294,6 +353,7 @@ typedef struct {
   // A choice's options, at least one.
   const HammerOption *options;
   uint32_t option_count;
+  // What edits a text field.
   HammerTextFormat format;
   // A plain text field of several lines.
   int multiline;
@@ -316,23 +376,29 @@ typedef struct {
   const char *const *extensions;
   uint32_t extension_count;
   // The largest file a file field takes, in MiB, from 1 to HAMMER_FILE_MAX_MIB; 0 for
-  // HAMMER_FILE_DEFAULT_MIB.
+  // HAMMER_FILE_DEFAULT_MIB. Hammer refuses a file too large or of another extension when it is picked, saying
+  // why under the field. It also refuses one too large to read on the device, about 16 MiB on a typical
+  // Android phone, so keep the default for a plugin meant for phones.
   uint32_t max_mib;
-  // A markdown field's text.
+  // A markdown field's text; it must not be blank.
   const char *markdown;
-  // Calls the action when a bool, choice, scenes, or entity field changes, with changed set to its key.
-  // Needs Hammer 4.1.
+  // Calls the action when the user changes the value, with changed set to the field's key, no button, the
+  // page's values as they stand, and its state. Only for a bool, choice, scenes, or entity field; Hammer
+  // refuses it on any other. A field of several picks calls once, when its picker closes. Hammer checks
+  // nothing first, and the page takes no edits until the reply. A page in reply takes this one's place
+  // starting from its own defaults, so pass back what was entered; a reply with no page, errors, or item to
+  // open leaves the page as it was. Needs Hammer 4.1; an older one ignores it.
   int on_change;
 } HammerField;
 
-// The largest file a file field takes when it does not say, and the most its max_mib may be, in MiB.
+// The largest file a file field takes when its max_mib is 0, and the most max_mib may be, in MiB.
 #define HAMMER_FILE_DEFAULT_MIB 8
 #define HAMMER_FILE_MAX_MIB 32
 
 // A button of a page: pressing it calls the action again with id as "button", the page's values as
-// "input", and its state as "state". One marked is_inline sits under the markdown, for acting on
-// something in it; the rest sit in the dialog's footer. no_validate skips Hammer's checks of the
-// fields, for one such as Back.
+// "input", and its state as "state". label is what it says, and primary makes it stand out. One marked
+// is_inline sits under the markdown, for acting on something in it; the rest sit in the dialog's footer.
+// no_validate skips Hammer's checks of the fields, for one such as Back.
 typedef struct {
   const char *id;
   const char *label;
@@ -341,9 +407,11 @@ typedef struct {
   int no_validate;
 } HammerButton;
 
-// What the dialog shows; every member may be 0. markdown_length and state_length are the lengths of
-// markdown and state, or 0 for up to their NUL. state is any JSON value, handed back as the next
-// request's state; Hammer never reads it, and fails a call whose state is over 1 MiB.
+// What the dialog shows; every member may be 0. title is the dialog's, the action's label when 0. markdown
+// is shown above the fields, field_count of them at fields; buttons has button_count. markdown_length and
+// state_length are the lengths of markdown and state, or 0 for up to their NUL. state is any JSON value,
+// written as given, so it must be valid, and handed back as the next request's state; Hammer never reads it,
+// and fails a call whose state is over 1 MiB.
 typedef struct {
   const char *title;
   const char *markdown;
@@ -356,16 +424,20 @@ typedef struct {
   uint64_t state_length;
 } HammerPage;
 
-// A message for a field, by its key, or for the whole page with "" or 0.
+// A message for one field, its key in field, or for the whole page with "" or 0, or the key of a markdown
+// field.
 typedef struct {
   const char *field;
   const char *message;
 } HammerError;
 
+// Appends a NUL-terminated string as a JSON string. The reply writers below are built on this and the next
+// four.
 static inline void hammer_put_json_text(HammerBuffer *out, const char *text) {
   hammer_put_json_string(out, text, strlen(text));
 }
 
+// Appends key as given, such as `,"tags":`, then count strings as a JSON list; nothing when count is 0.
 static inline void hammer_put_json_texts(HammerBuffer *out, const char *key, const char *const *texts, uint32_t count) {
   if (!count) return;
   hammer_put_text(out, key);
@@ -376,6 +448,7 @@ static inline void hammer_put_json_texts(HammerBuffer *out, const char *key, con
   hammer_put_char(out, ']');
 }
 
+// Appends one field of a page, as a JSON object.
 static inline void hammer_put_field(HammerBuffer *out, const HammerField *field) {
   static const char *const types[] = {"text", "bool", "int", "choice", "scenes", "entity", "file", "markdown"};
   static const char *const formats[] = {"plain", "rich", "rich-extended"};
@@ -440,6 +513,7 @@ static inline void hammer_put_field(HammerBuffer *out, const HammerField *field)
   hammer_put_char(out, '}');
 }
 
+// Appends one button of a page, as a JSON object.
 static inline void hammer_put_button(HammerBuffer *out, const HammerButton *button) {
   hammer_put_text(out, "{\"id\":");
   hammer_put_json_text(out, button->id);
@@ -462,7 +536,7 @@ static inline void hammer_put_reply_end(HammerBuffer *out, const char *message, 
 }
 
 // Writes a reply showing page, with a message to show briefly (0 for none). Without a page, the action
-// ends.
+// ends, or, after a change call, leaves the page as it was.
 static inline void hammer_put_page(HammerBuffer *out, const HammerPage *page, const char *message) {
   hammer_put_char(out, '{');
   if (page) {
@@ -509,10 +583,12 @@ static inline void hammer_put_page(HammerBuffer *out, const HammerPage *page, co
   hammer_put_reply_end(out, message, !page);
 }
 
-// Writes a reply that ends the action, showing message briefly.
+// Writes a reply with no page, showing message briefly, that ends the action, or, after a change call,
+// leaves the page as it was. With message 0 the reply is {}, which does so showing nothing.
 static inline void hammer_put_message(HammerBuffer *out, const char *message) { hammer_put_page(out, 0, message); }
 
-// Writes a reply showing length bytes of markdown, a report the user can copy or save as a note.
+// Writes a reply showing length bytes of markdown, a report the user can copy or save as a note. It need not
+// end with a NUL.
 static inline void hammer_put_document(HammerBuffer *out, const char *markdown, uint64_t length) {
   HammerPage page = {.markdown = markdown, .markdown_length = length};
   // In a page, a length of 0 reads up to the NUL, which markdown need not have.
@@ -521,7 +597,12 @@ static inline void hammer_put_document(HammerBuffer *out, const char *markdown, 
 }
 
 // Writes a reply that keeps the user on the page they were on, with what they entered and its state,
-// showing each error under its field. With no errors, or no page to keep, the action ends.
+// showing each error under its field and message briefly (0 for none). With no page to keep, the errors are
+// shown briefly and the action ends. With no errors, it ends, or, after a change call, leaves the page as it
+// was.
+//
+//   HammerError errors[] = {{.field = "name", .message = "That name is taken"}};
+//   hammer_put_errors(&out, errors, 1, 0);
 static inline void hammer_put_errors(HammerBuffer *out, const HammerError *errors, uint32_t count, const char *message) {
   hammer_put_text(out, "{\"errors\":{");
   for (uint32_t i = 0; i < count; i++) {
@@ -535,7 +616,7 @@ static inline void hammer_put_errors(HammerBuffer *out, const HammerError *error
 }
 
 // Writes a reply that ends the action and opens an item: place is project, scene, note, entry, or event,
-// and id the item's, when has_id is set (never for project).
+// and id the item's, when has_id is set (never for project). message is shown briefly (0 for none).
 static inline void hammer_put_open(HammerBuffer *out, const char *place, int64_t id, int has_id, const char *message) {
   hammer_put_text(out, "{\"open\":{\"place\":");
   hammer_put_json_text(out, place);

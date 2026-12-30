@@ -14,21 +14,39 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
+/** The longest cache key, in UTF-8 bytes. */
 const val CACHE_MAX_KEY = 1024
+/** The largest cached value, in bytes: 1 MiB. */
 const val CACHE_MAX_VALUE = 1024 * 1024
 
 @PublishedApi
 internal val json = Json { ignoreUnknownKeys = true }
 
-/** A failed operation: [kind] is NotFound, InvalidInput, PermissionDenied, or Failed. */
+/**
+ * A failed operation, and why: [kind] is `NotFound`, `InvalidInput`, `PermissionDenied`, `Unauthorized`
+ * (the sync server rejected the stored credentials), `Busy` (Hammer is busy with what the call needs, such
+ * as a project that is syncing; try again shortly), or `Failed`. The user sees its message when it escapes
+ * the plugin; an action can catch it and reply with errors to keep them on the page:
+ *
+ * ```
+ * try {
+ * 	rename(request)
+ * } catch (e: OperationException) {
+ * 	ActionReply(errors = mapOf("" to e.message.orEmpty()))
+ * }
+ * ```
+ */
 class OperationException(val kind: String, message: String) : Exception(message)
 
-/** Runs a Hammer operation the manifest has permission for; its output, or [OperationException]. */
+/**
+ * Runs a Hammer operation the manifest has permission for: its output, or [JsonNull] when Hammer sends
+ * none. Throws [OperationException] when it fails.
+ */
 fun callJson(operation: String, input: JsonElement): JsonElement = parseReply(dispatch(operation, input))
 
 /**
- * [callJson]'s output as JSON text, unparsed: for passing a large output on as it is, which parsing
- * and printing again would make slow.
+ * [callJson]'s output as JSON text, unparsed: for passing a large output on as it is, which parsing and
+ * printing again would make slow. Fails as [callJson] does.
  */
 fun callJsonText(operation: String, input: JsonElement): String {
 	val reply = dispatch(operation, input)
@@ -36,8 +54,9 @@ fun callJsonText(operation: String, input: JsonElement): String {
 }
 
 /**
- * Runs a Hammer operation whose output is bytes, such as `image.bytes`: the bytes Hammer sends after its
- * reply, or [OperationException].
+ * Runs a Hammer operation whose output is bytes, such as `image.bytes`: the bytes Hammer sends raw after
+ * its reply. Fails as [callJson] does, and as `Failed` when Hammer sends no bytes. Needs Hammer 4.1: check
+ * `ops.list` first in a plugin that also runs on an older one, which fails it as `NotFound`.
  */
 fun callBytes(operation: String, input: JsonElement): ByteArray {
 	val reply = host.dispatchBytes(request(operation, input), null)
@@ -46,8 +65,9 @@ fun callBytes(operation: String, input: JsonElement): ByteArray {
 }
 
 /**
- * Runs a Hammer operation that takes bytes, such as `image.add.bytes`, sending [bytes] after the request
- * in place of the input's `content`: its output, or [OperationException].
+ * Runs a Hammer operation that takes bytes, such as `image.add.bytes`, sending [bytes] raw after the
+ * request in place of the input's `content`: its output, or [OperationException]. Needs Hammer 4.1: check
+ * `ops.list` first in a plugin that also runs on an older one, which fails it as `InvalidInput`.
  */
 fun callJson(operation: String, input: JsonElement, bytes: ByteArray): JsonElement =
 	parseReply(host.dispatchBytes(request(operation, input), bytes).json)
@@ -96,24 +116,40 @@ private fun parseReply(text: String): JsonElement {
 }
 
 /**
- * Runs a Hammer operation and reads its output into a `T`, such as
- * `call<Tree>("scene.tree", buildJsonObject { put("project", name) })`.
+ * Runs a Hammer operation and reads its output into a `T`, a `@Serializable` class. Unknown keys are
+ * ignored, so it needs only the properties used. Fails as [callJson] does. Prefer [hammer.ops.Hammer]'s
+ * typed functions; this is for an output type of your own.
+ *
+ * ```
+ * @Serializable
+ * class SceneText(val markdown: String)
+ *
+ * val text = call<SceneText>("scene.read", buildJsonObject {
+ * 	put("project", request.project)
+ * 	put("id", scene.id)
+ * })
+ * ```
  */
 inline fun <reified T> call(operation: String, input: JsonElement): T =
 	json.decodeFromJsonElement(callJson(operation, input))
 
-// The plugin's own cache, kept by Hammer between calls and runs. Hammer may drop any value at any
-// time, and clears them all when the plugin is installed again or uninstalled. A call still running on
-// the old version during an install may write after the clear, so put a version in keys whose values'
-// format may change.
-
-/** The value cached under [key], or null when there is none. */
+/**
+ * The value cached under [key], or null when there is none, as for a key over [CACHE_MAX_KEY] bytes.
+ *
+ * The cache is the plugin's own, kept by Hammer between calls and runs. Hammer may drop any value at any
+ * time, and clears them all when the plugin is installed again or uninstalled. A call still running on the
+ * old version during an install may write after the clear, so put a version in keys whose values' format
+ * may change.
+ */
 fun cacheGet(key: String): ByteArray? {
 	val keyBytes = key.encodeToByteArray()
 	return if (keyBytes.size > CACHE_MAX_KEY) null else host.cacheGet(keyBytes)
 }
 
-/** Caches [value] under [key]; an empty value removes it. False, storing nothing, when either is over its limit. */
+/**
+ * Caches [value] under [key], for [cacheGet]; an empty value removes it. False, storing nothing, when the
+ * key is over [CACHE_MAX_KEY] bytes or the value over [CACHE_MAX_VALUE].
+ */
 fun cacheSet(key: String, value: ByteArray): Boolean {
 	val keyBytes = key.encodeToByteArray()
 	if (keyBytes.size > CACHE_MAX_KEY || value.size > CACHE_MAX_VALUE) return false
@@ -128,13 +164,26 @@ fun cacheSet(key: String, value: ByteArray): Boolean {
  */
 fun resource(name: String): ByteArray? = host.resource(name)
 
-/** [resource] as UTF-8 text. */
+/**
+ * [resource] as UTF-8 text.
+ *
+ * ```
+ * val tips = resourceText("tips.txt").orEmpty().lines().filter { it.isNotBlank() }
+ * ```
+ */
 fun resourceText(name: String): String? = resource(name)?.decodeToString()
 
 /**
- * Reports how far an action has got: [fraction] from 0 to 1, or null when not known, and a line
- * saying what it is doing. Hammer shows it while the action runs. When the user has stopped the run,
- * the call does not return: the action ends there.
+ * Reports how far an action has got: [fraction] from 0 to 1 (clamped to it), or null when not known, and
+ * [message], a line saying what it is doing. Hammer shows it while the action runs, with a Stop button.
+ * When the user has stopped the run, the call does not return: the action ends there.
+ *
+ * ```
+ * scenes.forEachIndexed { i, scene ->
+ * 	progress(i.toDouble() / scenes.size, "Counting ${scene.name}")
+ * 	count(scene)
+ * }
+ * ```
  */
 fun progress(fraction: Double? = null, message: String? = null) {
 	host.progress(
@@ -145,7 +194,12 @@ fun progress(fraction: Double? = null, message: String? = null) {
 	)
 }
 
-/** The `diagnose` export's reply for [diagnostics] in [paragraphs], at UTF-8 offsets. */
+/**
+ * The `diagnose` export's reply for [diagnostics] in [paragraphs], at UTF-8 offsets. A diagnostic whose
+ * `paragraph` is not an index into [paragraphs] is left out. A [Severity.Suggestion] is written as
+ * `"severity": "suggestion"`; a [Severity.Error], Hammer's default, is not written. `diagnose` calls it;
+ * call it in a test to check the offsets Hammer gets.
+ */
 fun diagnoseReply(paragraphs: List<String>, diagnostics: List<Diagnostic>): String = buildJsonObject {
 	put("diagnostics", buildJsonArray {
 		diagnostics.forEach { issue ->
@@ -190,10 +244,14 @@ private fun utf8Offset(text: String, index: Int): Int {
 	return bytes
 }
 
+/** Writes a message to Hammer's log, at each function's level, as `Plugin '<id>': <message>`. */
 object Log {
+	/** Logs [message] as information. */
 	fun info(message: String) = host.log(LogLevel.Info, message)
 
+	/** Logs [message] as a warning. */
 	fun warn(message: String) = host.log(LogLevel.Warn, message)
 
+	/** Logs [message] as an error. */
 	fun error(message: String) = host.log(LogLevel.Error, message)
 }

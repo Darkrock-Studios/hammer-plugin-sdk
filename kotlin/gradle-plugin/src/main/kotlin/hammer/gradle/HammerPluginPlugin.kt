@@ -9,11 +9,25 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.targets.js.dsl.KotlinJsTargetDsl
 
 /**
- * Builds a Hammer plugin in Kotlin/Wasm. Applying `com.darkrockstudios.hammer.plugin` sets up Kotlin Multiplatform with a
- * `wasmWasi` target for the plugin and a `jvm` target for testing its common code, adds the kit, and
- * adds `hammerPlugin`, which builds `build/<name>.hammerplugin` from `manifest.toml`, `settings.toml`,
- * `locales/`, and `resources/` if there are any, and the optimized module. The plugin's own code is common code plus its
- * `@WasmExport` functions in `wasmWasiMain`.
+ * Builds a Hammer plugin in Kotlin/Wasm. Applying `com.darkrockstudios.hammer.plugin` sets up Kotlin
+ * Multiplatform and its serialization plugin, at the Kotlin version this plugin is built with, and:
+ *
+ * - a `wasmWasi` target for the plugin, whose module is named for the Gradle project. Kotlin requires an
+ *   environment for it, so Node is named, but Hammer runs the module.
+ * - a `jvm` target for testing its common code.
+ * - an empty generated `main` (`generateHammerMain`), which a Kotlin/Wasm executable needs and Hammer never
+ *   calls.
+ * - the kit in `commonMain`, at this plugin's own version, which brings `kotlinx-serialization-json`
+ *   as an API dependency, and `kotlin-test` in `jvmTest`.
+ * - the `hammerPlugin` task.
+ *
+ * The plugin's own code is common code plus its `@WasmExport` functions in `wasmWasiMain`.
+ *
+ * `hammerPlugin` depends on `compileProductionExecutableKotlinWasmWasiOptimize` and builds
+ * `build/<name>.hammerplugin` from `manifest.toml`; `settings.toml`, the `.toml` files in `locales/`, and
+ * everything in `resources/`, if there are any; and the optimized module, as `plugin.wasm`. The build stops
+ * when there is no `manifest.toml`, or its `api` is not the kit's `API_VERSION`. The package has no file
+ * timestamps and a fixed file order, so the same inputs give the same package.
  */
 class HammerPluginPlugin : Plugin<Project> {
 	override fun apply(project: Project) {

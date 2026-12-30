@@ -18,7 +18,7 @@
 // At most how many bytes `length` characters of base64 decode to; it cannot overflow.
 static inline uint64_t hammer_base64_size(uint64_t length) { return length / 4 * 3 + (length % 4 ? 3 : 0); }
 
-// A character's six bits, or -1 for one outside the alphabet.
+// A character's six bits, or -1 for one outside the alphabet; hammer_base64_decode is built on it.
 static inline int hammer_base64_value(char c) {
   if (c >= 'A' && c <= 'Z') return c - 'A';
   if (c >= 'a' && c <= 'z') return c - 'a' + 26;

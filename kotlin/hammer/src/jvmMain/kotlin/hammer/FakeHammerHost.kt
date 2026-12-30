@@ -12,17 +12,46 @@ import java.io.File
 import kotlin.io.encoding.Base64
 
 /**
- * A stand-in for Hammer in JVM tests: [operations] answer calls by name, and [cache] is the plugin's
- * cache. An operation with no handler fails as NotFound; a handler throws [OperationException] to fail.
- * Operations that carry bytes, as `"bytes"` in their descriptor says, answer from [bytesInput], given the
- * input without `content` and the bytes, sent raw or as base64 `content`; or from [bytesOutput], whose
- * bytes come back raw after an output of `{}`. Bytes sent to any other operation fail as InvalidInput.
- * Resources are read from [resourceDirectory], by default the plugin's own `resources/`, since Gradle
- * runs tests in the project's directory. [services] answer requests to the sync server's services by
- * name; one with no handler is not permitted, and a handler throws [ServerException] to fail. Requests
- * Hammer would refuse fail as it fails them, and headers it would drop are dropped.
+ * A stand-in for Hammer in JVM tests: [operations] answer calls by name, each given the input and returning
+ * the output. An operation with no handler fails as `NotFound`; a handler throws [OperationException] to
+ * fail.
  *
- *     hammer.host = FakeHammerHost(mapOf("scene.read" to { input -> buildJsonObject { put("markdown", "Rain.") } }))
+ * ```
+ * val fake = FakeHammerHost(mapOf("scene.read" to { input -> buildJsonObject { put("markdown", "Rain.") } }))
+ * host = fake
+ * report(request)
+ * assertEquals(listOf("Counting Storm"), fake.progress.map { it["message"]!!.jsonPrimitive.content })
+ * ```
+ *
+ * Operations that carry bytes, as `"bytes"` in their descriptor says, answer from [bytesInput] or
+ * [bytesOutput], which are looked up before [operations]. A [bytesInput] handler is given the input without
+ * `content` and the bytes, sent raw or as base64 `content`; both, or neither, fail as `InvalidInput`. A
+ * [bytesOutput] handler returns the bytes, which come back raw after an output of `{}`: only [callBytes]
+ * reads them, and [callJson] throws [IllegalStateException]. Bytes sent to any other operation fail as
+ * `InvalidInput`.
+ *
+ * ```
+ * host = FakeHammerHost(bytesOutput = mapOf("image.bytes" to { input -> mapImage }))
+ * assertContentEquals(mapImage, Hammer.image.bytes("Rain", id = 5))
+ * ```
+ *
+ * Resources are read from [resourceDirectory], by default the plugin's own `resources/`, since Gradle runs
+ * tests in the project's directory. One outside it, or empty, is null, as in Hammer.
+ *
+ * [services] answer [serverRequest] and [hammer.languagetool.LanguageTool] by the service's name. One with
+ * no handler fails as [NotPermitted][ServerErrorKind.NotPermitted], and a handler throws [ServerException]
+ * to fail; for a kind made from a status, such as [RateLimited][ServerErrorKind.RateLimited], it returns
+ * that status instead. As in Hammer, a method other than `GET` or `POST` fails as
+ * [Invalid][ServerErrorKind.Invalid], as does a path that is not segments of letters, digits, `.`, `_`, and
+ * `-`, each after a `/`, or has a `.` or `..` segment; and headers other than `Content-Type` and `Accept`
+ * are dropped.
+ *
+ * ```
+ * val fake = FakeHammerHost(services = mapOf("languagetool" to { _ -> ServerResponse(200, reply) }))
+ * host = fake
+ * LanguageTool.check(CheckRequest(text, language = "en-US"))
+ * assertEquals("/v2/check", fake.serviceCalls.single().path)
+ * ```
  */
 class FakeHammerHost(
 	private val operations: Map<String, (JsonObject) -> JsonElement> = emptyMap(),
@@ -31,9 +60,13 @@ class FakeHammerHost(
 	private val bytesInput: Map<String, (JsonObject, ByteArray) -> JsonElement> = emptyMap(),
 	private val bytesOutput: Map<String, (JsonObject) -> ByteArray> = emptyMap(),
 ) : HammerHost {
+	/** The plugin's cache by key, to fill before a call or read after it. */
 	val cache = mutableMapOf<String, ByteArray>()
+	/** Every log line with its level, in order. */
 	val logged = mutableListOf<Pair<LogLevel, String>>()
+	/** Every progress report, `{"fraction": ..., "message": ...}`, in order. */
 	val progress = mutableListOf<JsonObject>()
+	/** Every request to a service, in order, failed ones included. */
 	val serviceCalls = mutableListOf<ServiceCall>()
 
 	// Hammer always sends an output's bytes raw, which a reply read as text alone cannot hold.
@@ -152,7 +185,11 @@ private val SERVER_METHODS = setOf("GET", "POST")
 private val SERVER_PATH = Regex("(/[A-Za-z0-9._-]+)+")
 private val SERVER_HEADERS = listOf("Content-Type", "Accept")
 
-/** A request a plugin sent to a service on the sync server, as [FakeHammerHost] received it. */
+/**
+ * A request a plugin sent to a service on the sync server, as [FakeHammerHost] received it: the [service]'s
+ * name, the [method] in upper case, the [path] under the service, only the [headers] Hammer would send, and
+ * the [body], null when there is none.
+ */
 class ServiceCall(
 	val service: String,
 	val method: String,
@@ -160,5 +197,6 @@ class ServiceCall(
 	val headers: Map<String, String>,
 	val body: ByteArray?,
 ) {
+	/** [body] as UTF-8 text, or null when there is none. */
 	val bodyText: String? get() = body?.decodeToString()
 }

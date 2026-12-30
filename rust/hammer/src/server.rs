@@ -1,7 +1,7 @@
 //! Requests to a service on the user's own Hammer sync server, such as `languagetool`, through
 //! `hammer_server_request`. Hammer sends them as the signed-in user, so the plugin never holds their
 //! credentials, and only to the services the manifest names under `permissions.hammerServer`.
-//! [languagetool] has typed functions for the `languagetool` service.
+//! [languagetool] has typed functions for the `languagetool` service; [`request()`] reaches any other.
 
 pub mod languagetool;
 
@@ -14,18 +14,24 @@ unsafe extern "C" {
     fn hammer_server_request(request: u64, body: u64) -> u64;
 }
 
+/// What a service replied.
 pub struct Response {
+    /// The HTTP status code.
     pub status: u16,
+    /// The body's text; empty when there was none.
     pub body: String,
 }
 
 impl Response {
+    /// Whether the status is from 200 to 299.
     pub fn is_success(&self) -> bool {
         (200..300).contains(&self.status)
     }
 
-    /// What a status other than success means, with the message the sync server gave for the user
-    /// when it gave one; None on success.
+    /// What a status other than success means; None on success. 429 is [ErrorKind::RateLimited], any other
+    /// 4xx [ErrorKind::Rejected], and anything else [ErrorKind::ServiceFailed]. The message is the one the
+    /// sync server gave for the user, the `displayMessage` of a JSON body, or without one
+    /// `The service replied <status>`, then `: ` and up to 200 characters of the body unless it is blank.
     pub fn error(&self) -> Option<ServerError> {
         if self.is_success() {
             return None;
@@ -52,8 +58,8 @@ fn display_message(body: &str) -> Option<String> {
     reply.get("displayMessage")?.as_str().filter(|it| !it.is_empty()).map(str::to_owned)
 }
 
-/// Why a request failed: the first five are from Hammer, before any reply; the rest are what
-/// [Response::error] makes of a reply's status.
+/// Why a request failed: the first five are from Hammer, when it has no reply to give; the rest are what
+/// [Response::error] makes of a reply's status. A `match` needs a `_` arm, since there may be more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ErrorKind {
@@ -65,19 +71,24 @@ pub enum ErrorKind {
     Network,
     /// The manifest doesn't name the service.
     NotPermitted,
-    /// A refused method or path, or a reply that isn't text, or isn't what the service should send.
+    /// A refused method or path, or a reply that isn't text, or isn't what the service should send, which is
+    /// also how [languagetool]'s functions report one they can't read.
     Invalid,
     /// Too many requests: 429. The sync server allows more after a minute.
     RateLimited,
     /// The service refused the request, such as one too large or in a language it doesn't check: 4xx.
     Rejected,
-    /// The service failed, or the sync server couldn't reach it: 5xx.
+    /// The service failed, or the sync server couldn't reach it: 5xx, or any other status.
     ServiceFailed,
 }
 
+/// Why a request to the sync server failed. It displays as its message, which the user sees when `?` turns it
+/// into a [crate::Error].
 #[derive(Debug)]
 pub struct ServerError {
+    /// What went wrong, to act on.
     pub kind: ErrorKind,
+    /// What went wrong, for the user.
     pub message: String,
 }
 
@@ -90,8 +101,10 @@ impl fmt::Display for ServerError {
 impl std::error::Error for ServerError {}
 
 /// Sends a request to `service`, at `path` under it (such as `/v2/check`), and waits for its response.
-/// `method` is `GET` or `POST`; only `Content-Type` and `Accept` headers are sent. A response of any
-/// status is Ok.
+/// `method` is `GET` or `POST`; only `Content-Type` and `Accept` headers are sent, and an empty body isn't.
+///
+/// A response of any status is Ok, and [Response::error] says what a failed one means. Err is a request with
+/// no response to give: NotSignedIn, Unavailable, Network, NotPermitted, or Invalid.
 pub fn request(
     service: &str,
     method: &str,

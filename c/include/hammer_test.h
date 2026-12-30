@@ -1,17 +1,21 @@
-// Native unit tests for Hammer plugins. A plugin's test.c includes its source, then this header, and
-// c/test.sh builds it with HAMMER_NATIVE and runs it:
+// Native unit tests for Hammer plugins; without HAMMER_NATIVE it is a compile error. A plugin's test.c
+// includes its source, then this header, and c/test.sh builds it with HAMMER_NATIVE and runs it:
 //
 //   #include "simple-grammar.c"
 //   #include "hammer_test.h"
 //
+//   static void articles_test(void) {
+//     HAMMER_EXPECT(0, "It was a apple. An dog barked.", "[a]>an; [An]>A");
+//     HAMMER_EXPECT(0, "A one-off, a unicorn, an hour, a European.", "");
+//   }
+//
 //   int main(void) {
-//     HAMMER_EXPECT(0, "I saw the the cat.", "[the the]>the");
+//     articles_test();
 //     return hammer_test_summary();
 //   }
 //
-// HAMMER_EXPECT checks a diagnose plugin's findings in one English paragraph, given the settings
-// object's JSON or 0; HAMMER_EXPECT_IN in another language's. Each finding reads "[text]>fix|fix", text being what it covers; a labelled fix
-// reads "replacement{label}", and a suggestion "[text]~>fix". Findings are joined by "; ", and "" means none.
+// The HAMMER_EXPECT macros check a diagnose plugin's findings, and are there only when hammer_diagnose.h was
+// included before this header. HAMMER_CHECK checks anything else.
 #ifndef HAMMER_TEST_H
 #define HAMMER_TEST_H
 
@@ -24,15 +28,18 @@
 #define HAMMER_TEST_DIAGNOSTICS "grammar"
 #endif
 
+// Internal: how many checks have run, and how many of them failed.
 static int hammer_test_run_count;
 static int hammer_test_failures;
 
+// Internal: a string that grows with realloc, NUL-terminated.
 typedef struct {
   char *data;
   size_t length;
   size_t capacity;
 } HammerTestString;
 
+// Internal: appends length bytes of text.
 static void hammer_test_append(HammerTestString *s, const char *text, size_t length) {
   if (s->length + length + 1 > s->capacity) {
     s->capacity = (s->length + length + 1) * 2;
@@ -43,8 +50,10 @@ static void hammer_test_append(HammerTestString *s, const char *text, size_t len
   s->data[s->length] = 0;
 }
 
+// Internal: appends a NUL-terminated string.
 static void hammer_test_append_sz(HammerTestString *s, const char *text) { hammer_test_append(s, text, strlen(text)); }
 
+// Internal: counts a check, printing what failed and where when it did not pass.
 static void hammer_test_check(int passed, const char *what, const char *file, int line) {
   hammer_test_run_count++;
   if (passed) return;
@@ -52,10 +61,15 @@ static void hammer_test_check(int passed, const char *what, const char *file, in
   fprintf(stderr, "%s:%d: failed: %s\n", file, line, what);
 }
 
+// Counts a check; when condition is false, prints its file, line, and text to stderr and carries on. For
+// anything that is not a diagnose finding, such as reading an action request or writing a reply.
+//
+//   HAMMER_CHECK(hammer_action_read(json, strlen(json), &request));
+//   HAMMER_CHECK(request.has_id && request.id == 12);
 #define HAMMER_CHECK(condition) hammer_test_check((condition), #condition, __FILE__, __LINE__)
 
 #ifdef HAMMER_DIAGNOSE_H
-// Runs a whole diagnose request, returning the reply; free it.
+// Internal: runs a whole diagnose request, returning the reply; free it.
 static char *hammer_test_run(const char *request) {
   hammer_alloc_reset();
   uint64_t length;
@@ -66,6 +80,7 @@ static char *hammer_test_run(const char *request) {
   return copy;
 }
 
+// Internal: appends a NUL-terminated string as a JSON string.
 static void hammer_test_append_json_string(HammerTestString *s, const char *text) {
   hammer_test_append_sz(s, "\"");
   for (; *text; text++) {
@@ -82,6 +97,7 @@ static void hammer_test_append_json_string(HammerTestString *s, const char *text
   hammer_test_append_sz(s, "\"");
 }
 
+// Internal: reads the string at json and appends it decoded.
 static void hammer_test_append_decoded(HammerTestString *s, HammerJson *json) {
   const char *raw;
   uint64_t raw_length;
@@ -91,8 +107,8 @@ static void hammer_test_append_decoded(HammerTestString *s, HammerJson *json) {
   free(decoded);
 }
 
-// Renders a reply about one paragraph as HAMMER_EXPECT describes, or with each finding's message in
-// place of its fixes.
+// Internal: renders a reply about one paragraph as HAMMER_EXPECT describes, or with each finding's message in
+// place of its fixes; free it.
 static char *hammer_test_render(const char *reply, const char *paragraph, int messages) {
   HammerTestString out = {0};
   hammer_test_append(&out, "", 0);
@@ -169,6 +185,7 @@ static char *hammer_test_render(const char *reply, const char *paragraph, int me
   return out.data;
 }
 
+// Internal: runs a request for one paragraph and renders its reply; free it.
 static char *hammer_test_paragraph(const char *language, const char *settings, const char *paragraph, int messages) {
   HammerTestString request = {0};
   hammer_test_append_sz(&request, "{\"diagnostics\":\"" HAMMER_TEST_DIAGNOSTICS "\",\"language\":\"");
@@ -185,6 +202,7 @@ static char *hammer_test_paragraph(const char *language, const char *settings, c
   return rendered;
 }
 
+// Internal: counts a check that a paragraph renders as expected, printing both when it does not.
 static void hammer_test_expect(const char *language, const char *settings, const char *paragraph, const char *expected,
                                int messages, const char *file, int line) {
   char *actual = hammer_test_paragraph(language, settings, paragraph, messages);
@@ -196,18 +214,29 @@ static void hammer_test_expect(const char *language, const char *settings, const
   free(actual);
 }
 
+// Runs a whole diagnose request for one paragraph, in English or in language, given the settings object's
+// JSON or 0 for {}, and checks the findings are as expected; when not, prints the paragraph, expected, and
+// actual to stderr and carries on. Each finding reads "[text]>fix|fix", text being what it covers; a labelled
+// fix reads "replacement{label}", and a suggestion "[text]~>fix". Findings are joined by "; ", and "" means
+// none.
+//
+//   HAMMER_EXPECT(0, "Could of been worse, alot worse.", "[Could of]>Could have; [alot]>a lot");
+//   HAMMER_EXPECT("{\"redundancy\":true}", "We got a free gift.", "[free gift]~>gift");
+//   HAMMER_EXPECT_IN("fr", 0, "Nous nous sommes vus, et le le chat.", "[le le]>le");
 #define HAMMER_EXPECT(settings, paragraph, expected) \
   hammer_test_expect("en", (settings), (paragraph), (expected), 0, __FILE__, __LINE__)
 #define HAMMER_EXPECT_IN(language, settings, paragraph, expected) \
   hammer_test_expect((language), (settings), (paragraph), (expected), 0, __FILE__, __LINE__)
-// As HAMMER_EXPECT, with each finding's message after its text: "[the the] Repeated word".
+// As HAMMER_EXPECT and HAMMER_EXPECT_IN, with each finding's message after its text in place of its fixes:
+// "[the the] Repeated word", or for a suggestion "[very ]~ Rarely helps".
 #define HAMMER_EXPECT_MESSAGES(settings, paragraph, expected) \
   hammer_test_expect("en", (settings), (paragraph), (expected), 1, __FILE__, __LINE__)
 #define HAMMER_EXPECT_MESSAGES_IN(language, settings, paragraph, expected) \
   hammer_test_expect((language), (settings), (paragraph), (expected), 1, __FILE__, __LINE__)
 #endif // HAMMER_DIAGNOSE_H
 
-// Prints a summary; returns main's exit status.
+// Prints how many checks passed, or how many of them failed; returns main's exit status, 0 when all passed
+// and 1 otherwise.
 static int hammer_test_summary(void) {
   if (hammer_test_failures) {
     fprintf(stderr, "%d of %d checks failed\n", hammer_test_failures, hammer_test_run_count);

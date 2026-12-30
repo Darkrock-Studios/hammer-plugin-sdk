@@ -3,20 +3,28 @@ package hammer
 import hammer.ops.Hammer
 import hammer.ops.ImageContent
 
-// Markdown shows a project image as `![image](hammer://image/<id>)`, or with the destination in angle
-// brackets, `<hammer://image/<id>>`. The alt text means nothing: Hammer shows the image's own name. A
-// reference may carry the image's layout after a `?`, `hammer://image/<id>?w=50&align=left`, which
-// [parseImageLayout] reads.
-
-/** What every image reference starts with. */
+/**
+ * What every image reference starts with.
+ *
+ * Markdown shows a project image as `![image](hammer://image/<id>)`, or with the destination in angle
+ * brackets, `<hammer://image/<id>>`. The alt text means nothing: Hammer shows the image's own name. A
+ * reference may carry the image's layout after a `?`, `hammer://image/<id>?w=50&align=left`.
+ * [imageReference] writes a reference; [parseImageReference] and [parseImageLayout] read one, and
+ * [findImageIds] finds them in text.
+ */
 const val IMAGE_REFERENCE_PREFIX = "hammer://image/"
 
 /** The reference to the image [imageId], `hammer://image/<id>`, for Markdown such as `![image](…)`. */
 fun imageReference(imageId: Int): String = "$IMAGE_REFERENCE_PREFIX$imageId"
 
-/** The side of the text an image sits against; an image without one is centred. */
+/**
+ * The side of the text an image sits against; an image without one is centred. [key] is how a reference and
+ * a prose block spell it.
+ */
 enum class ImageAlign(val key: String) {
+	/** Against the left side. */
 	LEFT("left"),
+	/** Against the right side. */
 	RIGHT("right");
 
 	companion object {
@@ -92,11 +100,23 @@ private fun splitImageReference(reference: String): Pair<Int, String>? {
 }
 
 /**
- * Every image id [markdown] refers to, each once, in the order they first appear: in images, angle-bracket destinations, reference definitions
- * (`[map]: hammer://image/3`), and code alike, as Hammer counts them. A reference is
- * `hammer://image/` and its digits where no letter, digit, `_`, `+`, `.`, or `-` comes just before
- * it and no letter, digit, or `_` just after, so `hammer://image/12x` names none. An id too large for
- * an Int names none either.
+ * Every image id [markdown] refers to, each once, in the order they first appear: in images, angle-bracket
+ * destinations, reference definitions (`[map]: hammer://image/3`), and code alike, as Hammer counts them. A
+ * reference is `hammer://image/` and its digits where no letter, digit, `_`, `+`, `.`, or `-` comes just
+ * before it and no letter, digit, or `_` just after, so `hammer://image/12x` names none. An id too large
+ * for an Int names none either.
+ *
+ * An id can name an image since deleted, for which `image.get` fails as `NotFound`:
+ *
+ * ```
+ * val images = findImageIds(markdown).mapNotNull { id ->
+ * 	try {
+ * 		Hammer.image.get(request.project, id)
+ * 	} catch (e: OperationException) {
+ * 		if (e.kind == "NotFound") null else throw e
+ * 	}
+ * }
+ * ```
  */
 fun findImageIds(markdown: String): Set<Int> {
 	val ids = linkedSetOf<Int>()

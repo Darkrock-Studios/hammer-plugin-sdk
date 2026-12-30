@@ -21,7 +21,7 @@ val generateApiVersion by tasks.registering {
 	outputs.dir(output)
 	doLast {
 		output.get().file("ApiVersion.kt").asFile.apply { parentFile.mkdirs() }.writeText(
-			"package hammer\n\n/** The host API version this kit targets; the manifest's `api` must match. */\nconst val API_VERSION = $apiVersion\n"
+			"package hammer\n\n/** The host API version this kit targets. The manifest's `api` must match: `hammerPlugin` stops the build when it differs. */\nconst val API_VERSION = $apiVersion\n"
 		)
 	}
 }
