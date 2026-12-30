@@ -133,7 +133,17 @@ static inline int hammer_json_key_is(const char *key, uint64_t key_length, const
   return literal[i] == 0;
 }
 
-// Moves past the next value, however deeply nested.
+// Internal: moves to the next delimiter, past the rest of a number, true, false, or null.
+static inline void hammer_json_rest(HammerJson *json) {
+  while (json->at < json->length) {
+    char c = json->text[json->at];
+    if (c == ',' || c == ':' || c == '}' || c == ']' || c == ' ' || c == '\n' || c == '\r' || c == '\t') break;
+    json->at++;
+  }
+}
+
+// Moves past the next value, however deeply nested. Sets `error` when there is none, as before a stray
+// delimiter.
 static inline void hammer_json_skip(HammerJson *json) {
   char c = hammer_json_peek(json);
   const char *raw;
@@ -149,12 +159,9 @@ static inline void hammer_json_skip(HammerJson *json) {
   } else if (c == 0) {
     json->error = 1;
   } else {
-    // A number, true, false, or null: everything up to the next delimiter.
-    while (json->at < json->length) {
-      char d = json->text[json->at];
-      if (d == ',' || d == '}' || d == ']' || d == ' ' || d == '\n' || d == '\r' || d == '\t') break;
-      json->at++;
-    }
+    uint64_t start = json->at;
+    hammer_json_rest(json);
+    if (json->at == start) json->error = 1;
   }
 }
 
@@ -169,13 +176,15 @@ static inline int hammer_json_bool(HammerJson *json) {
 // readers, it does not check `error`.
 static inline int64_t hammer_json_int(HammerJson *json) {
   hammer_json_peek(json);
+  uint64_t start = json->at;
   int negative = json->at < json->length && json->text[json->at] == '-';
   if (negative) json->at++;
   int64_t value = 0;
   while (json->at < json->length && json->text[json->at] >= '0' && json->text[json->at] <= '9') {
     value = value * 10 + (json->text[json->at++] - '0');
   }
-  hammer_json_skip(json); // any fraction or exponent
+  if (json->at == start) hammer_json_skip(json); // not a number
+  else hammer_json_rest(json); // any fraction or exponent
   return negative ? -value : value;
 }
 
