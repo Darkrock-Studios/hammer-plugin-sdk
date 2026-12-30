@@ -7,6 +7,7 @@ plugins {
 	kotlin("multiplatform")
 	kotlin("plugin.serialization")
 	id("com.vanniktech.maven.publish") version "0.37.0"
+	id("org.jetbrains.dokka") version "2.3.1"
 }
 
 val versions = Properties().apply { rootDir.resolve("versions.properties").reader().use(::load) }
@@ -48,6 +49,24 @@ kotlin {
 			implementation(kotlin("test"))
 		}
 	}
+}
+
+// Writes the kit's API as JSON, which tools/kit_api makes api/kits/kotlin.json from.
+dokka {
+	dokkaSourceSets.configureEach {
+		enableKotlinStdLibDocumentationLink = false
+		enableJdkDocumentationLink = false
+		// API_VERSION is generated.
+		suppressGeneratedFiles = false
+		perPackageOption {
+			matchingRegex = "hammer\\.ops"
+			suppress = true
+		}
+	}
+}
+
+dependencies {
+	dokkaPlugin(project(":dokka-json"))
 }
 
 mavenPublishing {

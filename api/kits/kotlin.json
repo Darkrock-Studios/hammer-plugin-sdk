@@ -1,0 +1,2220 @@
+{
+ "format": 1,
+ "language": "kotlin",
+ "sections": [
+  {
+   "name": "ApiVersion.kt",
+   "sourceSet": "common",
+   "doc": "",
+   "items": [
+    {
+     "id": "API_VERSION",
+     "kind": "property",
+     "signature": "const val API_VERSION: Int = 1",
+     "since": "1.0.0",
+     "doc": "The host API version this kit targets. The manifest's `api` must match: `hammerPlugin` stops the build when it differs."
+    }
+   ]
+  },
+  {
+   "name": "Archive.kt",
+   "sourceSet": "common",
+   "doc": "",
+   "items": [
+    {
+     "id": "ExportArchive",
+     "kind": "class",
+     "signature": "class ExportArchive",
+     "since": "1.0.0",
+     "doc": "What the `export` export returns for a format whose manifest entry sets `output = \"archive\"`: files Hammer zips, in the order they were added, into the one export file, whose `extension` and `mime` the manifest still gives (`zip` and `application/zip`). Return `toJson().encodeToByteArray()` from `exporter`.\n\nA file is text, bytes, or one of the request's [`ExportRequest.images`](#ExportRequest) named by its id, whose bytes Hammer writes itself, so forwarding the story's images sends none back. Each adding function returns the archive, so calls chain.\n\nA path is relative, with `/` between its segments: not empty, not starting with `/`, no `\\`, no empty segment (so no `//` or trailing `/`), no `.` or `..` segment, and not a path already added. Adding a file with any other path throws `IllegalArgumentException` naming it, as Hammer would refuse the reply.\n\n```kotlin\nval archive = ExportArchive()\nrequest.chapters.forEachIndexed { i, chapter ->\n\tarchive.text(\"chapters/${i + 1}.md\", \"# ${chapter.name}\\n\\n\" + chapter.scenes.joinToString(\"\\n\\n\"))\n}\nrequest.images.forEach { archive.image(\"images/${it.id}.${it.extension}\", it) }\n```"
+    },
+    {
+     "id": "ExportArchive.text",
+     "kind": "function",
+     "signature": "fun text(path: String, text: String): ExportArchive",
+     "since": "1.0.0",
+     "doc": "Adds `text` as the file at `path`, written as UTF-8."
+    },
+    {
+     "id": "ExportArchive.bytes",
+     "kind": "function",
+     "signature": "fun bytes(path: String, bytes: ByteArray): ExportArchive",
+     "since": "1.0.0",
+     "doc": "Adds `bytes` as the file at `path`."
+    },
+    {
+     "id": "ExportArchive.base64",
+     "kind": "function",
+     "signature": "fun base64(path: String, encoded: String): ExportArchive",
+     "since": "1.0.0",
+     "doc": "Adds the file at `path` whose bytes `encoded` holds as standard padded base64, passed on without decoding it, for base64 a plugin kept itself; Hammer fails the export when it is not base64."
+    },
+    {
+     "id": "ExportArchive.image",
+     "kind": "function",
+     "signature": "fun image(path: String, id: Int): ExportArchive",
+     "since": "1.0.0",
+     "doc": "Adds image `id` of the request's [`ExportRequest.images`](#ExportRequest) as the file at `path`. Hammer writes its bytes, so the reply carries none; an id it did not send fails the export."
+    },
+    {
+     "id": "ExportArchive.image",
+     "kind": "function",
+     "signature": "fun image(path: String, image: ExportRequest.Image): ExportArchive",
+     "since": "1.0.0",
+     "doc": "Adds `image` as the file at `path`, naming it by its id, so Hammer writes its bytes."
+    },
+    {
+     "id": "ExportArchive.toJson",
+     "kind": "function",
+     "signature": "fun toJson(): String",
+     "since": "1.0.0",
+     "doc": "The `export` export's reply. Throws `IllegalArgumentException` when no file was added."
+    }
+   ]
+  },
+  {
+   "name": "Hammer.kt",
+   "sourceSet": "common",
+   "doc": "",
+   "items": [
+    {
+     "id": "CACHE_MAX_KEY",
+     "kind": "property",
+     "signature": "const val CACHE_MAX_KEY: Int = 1024",
+     "since": "1.0.0",
+     "doc": "The longest cache key, in UTF-8 bytes."
+    },
+    {
+     "id": "CACHE_MAX_VALUE",
+     "kind": "property",
+     "signature": "const val CACHE_MAX_VALUE: Int",
+     "since": "1.0.0",
+     "doc": "The largest cached value, in bytes: 1 MiB."
+    },
+    {
+     "id": "OperationException",
+     "kind": "class",
+     "signature": "class OperationException(\n\tval kind: String,\n\tval message: String,\n) : Exception",
+     "since": "1.0.0",
+     "doc": "A failed operation, and why: `kind` is `NotFound`, `InvalidInput`, `PermissionDenied`, `Unauthorized` (the sync server rejected the stored credentials), `Busy` (Hammer is busy with what the call needs, such as a project that is syncing; try again shortly), or `Failed`. The user sees its message when it escapes the plugin; an action can catch it and reply with errors to keep them on the page:\n\n```kotlin\ntry {\n\trename(request)\n} catch (e: OperationException) {\n\tActionReply(errors = mapOf(\"\" to e.message.orEmpty()))\n}\n```",
+     "members": [
+      {
+       "name": "kind",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "callJson",
+     "kind": "function",
+     "signature": "fun callJson(operation: String, input: JsonElement): JsonElement",
+     "since": "1.0.0",
+     "doc": "Runs a Hammer operation the manifest has permission for: its output, or `JsonNull` when Hammer sends none. Throws [`OperationException`](#OperationException) when it fails."
+    },
+    {
+     "id": "callJsonText",
+     "kind": "function",
+     "signature": "fun callJsonText(operation: String, input: JsonElement): String",
+     "since": "1.0.0",
+     "doc": "[`callJson`](#callJson)'s output as JSON text, unparsed: for passing a large output on as it is, which parsing and printing again would make slow. Fails as [`callJson`](#callJson) does."
+    },
+    {
+     "id": "callBytes",
+     "kind": "function",
+     "signature": "fun callBytes(operation: String, input: JsonElement): ByteArray",
+     "since": "1.1.0",
+     "doc": "Runs a Hammer operation whose output is bytes, such as `image.bytes`: the bytes Hammer sends raw after its reply. Fails as [`callJson`](#callJson) does, and as `Failed` when Hammer sends no bytes. Needs Hammer 4.1: check `ops.list` first in a plugin that also runs on an older one, which fails it as `NotFound`."
+    },
+    {
+     "id": "callJson",
+     "kind": "function",
+     "signature": "fun callJson(operation: String, input: JsonElement, bytes: ByteArray): JsonElement",
+     "since": "1.1.0",
+     "doc": "Runs a Hammer operation that takes bytes, such as `image.add.bytes`, sending `bytes` raw after the request in place of the input's `content`: its output, or [`OperationException`](#OperationException). Needs Hammer 4.1: check `ops.list` first in a plugin that also runs on an older one, which fails it as `InvalidInput`."
+    },
+    {
+     "id": "call",
+     "kind": "function",
+     "signature": "inline fun <reified T> call(operation: String, input: JsonElement): T",
+     "since": "1.0.0",
+     "doc": "Runs a Hammer operation and reads its output into a `T`, a `@Serializable` class. Unknown keys are ignored, so it needs only the properties used. Fails as [`callJson`](#callJson) does. Prefer `hammer.ops.Hammer`'s typed functions; this is for an output type of your own.\n\n```kotlin\n@Serializable\nclass SceneText(val markdown: String)\n\nval text = call<SceneText>(\"scene.read\", buildJsonObject {\n\tput(\"project\", request.project)\n\tput(\"id\", scene.id)\n})\n```"
+    },
+    {
+     "id": "cacheGet",
+     "kind": "function",
+     "signature": "fun cacheGet(key: String): ByteArray?",
+     "since": "1.0.0",
+     "doc": "The value cached under `key`, or null when there is none, as for a key over [`CACHE_MAX_KEY`](#CACHE_MAX_KEY) bytes.\n\nThe cache is the plugin's own, kept by Hammer between calls and runs. Hammer may drop any value at any time, and clears them all when the plugin is installed again or uninstalled. A call still running on the old version during an install may write after the clear, so put a version in keys whose values' format may change."
+    },
+    {
+     "id": "cacheSet",
+     "kind": "function",
+     "signature": "fun cacheSet(key: String, value: ByteArray): Boolean",
+     "since": "1.0.0",
+     "doc": "Caches `value` under `key`, for [`cacheGet`](#cacheGet); an empty value removes it. False, storing nothing, when the key is over [`CACHE_MAX_KEY`](#CACHE_MAX_KEY) bytes or the value over [`CACHE_MAX_VALUE`](#CACHE_MAX_VALUE)."
+    },
+    {
+     "id": "resource",
+     "kind": "function",
+     "signature": "fun resource(name: String): ByteArray?",
+     "since": "1.0.0",
+     "doc": "Reads a file from the package's `resources/` by its path there, such as `words/en.txt`: null when the package has none by that name, or it is empty. Hammer reads it from the package on every call, so keep one you use often."
+    },
+    {
+     "id": "resourceText",
+     "kind": "function",
+     "signature": "fun resourceText(name: String): String?",
+     "since": "1.0.0",
+     "doc": "[`resource`](#resource) as UTF-8 text.\n\n```kotlin\nval tips = resourceText(\"tips.txt\").orEmpty().lines().filter { it.isNotBlank() }\n```"
+    },
+    {
+     "id": "progress",
+     "kind": "function",
+     "signature": "fun progress(fraction: Double? = null, message: String? = null)",
+     "since": "1.0.0",
+     "doc": "Reports how far an action has got: `fraction` from 0 to 1 (clamped to it), or null when not known, and `message`, a line saying what it is doing. Hammer shows it while the action runs, with a Stop button. When the user has stopped the run, the call does not return: the action ends there.\n\n```kotlin\nscenes.forEachIndexed { i, scene ->\n\tprogress(i.toDouble() / scenes.size, \"Counting ${scene.name}\")\n\tcount(scene)\n}\n```"
+    },
+    {
+     "id": "diagnoseReply",
+     "kind": "function",
+     "signature": "fun diagnoseReply(paragraphs: List<String>, diagnostics: List<Diagnostic>): String",
+     "since": "1.0.0",
+     "doc": "The `diagnose` export's reply for `diagnostics` in `paragraphs`, at UTF-8 offsets. A diagnostic whose `paragraph` is not an index into `paragraphs` is left out. A [`Severity.Suggestion`](#Severity) is written as `\"severity\": \"suggestion\"`; a [`Severity.Error`](#Severity), Hammer's default, is not written. `diagnose` calls it; call it in a test to check the offsets Hammer gets."
+    },
+    {
+     "id": "Log",
+     "kind": "class",
+     "signature": "object Log",
+     "since": "1.0.0",
+     "doc": "Writes a message to Hammer's log, at each function's level, as `Plugin '<id>': <message>`."
+    },
+    {
+     "id": "Log.info",
+     "kind": "function",
+     "signature": "fun info(message: String)",
+     "since": "1.0.0",
+     "doc": "Logs `message` as information."
+    },
+    {
+     "id": "Log.warn",
+     "kind": "function",
+     "signature": "fun warn(message: String)",
+     "since": "1.0.0",
+     "doc": "Logs `message` as a warning."
+    },
+    {
+     "id": "Log.error",
+     "kind": "function",
+     "signature": "fun error(message: String)",
+     "since": "1.0.0",
+     "doc": "Logs `message` as an error."
+    }
+   ]
+  },
+  {
+   "name": "Host.kt",
+   "sourceSet": "common",
+   "doc": "",
+   "items": [
+    {
+     "id": "HammerHost",
+     "kind": "class",
+     "signature": "interface HammerHost",
+     "since": "1.0.0",
+     "doc": "What the kit reaches Hammer through. Inside Hammer it is the Extism host; in a JVM test, set [`host`](#host) to a `FakeHammerHost` so plugin code runs without Wasm, or to your own for what the fake does not do, such as replying with raw JSON:\n\n```kotlin\nhost = object : HammerHost {\n\toverride fun dispatch(request: String) = \"\"\"{\"output\":{\"markdown\":\"Rain.\"}}\"\"\"\n\toverride fun cacheGet(key: ByteArray): ByteArray? = null\n\toverride fun cacheSet(key: ByteArray, value: ByteArray) = Unit\n\toverride fun log(level: LogLevel, message: String) = Unit\n}\n```"
+    },
+    {
+     "id": "HammerHost.dispatch",
+     "kind": "function",
+     "signature": "fun dispatch(request: String): String",
+     "since": "1.0.0",
+     "doc": "Hammer's reply JSON to `request`, `{\"operation\": ..., \"input\": ...}`: `{\"output\": ...}` or `{\"error\": {\"kind\": ..., \"message\": ...}}`."
+    },
+    {
+     "id": "HammerHost.dispatchBytes",
+     "kind": "function",
+     "signature": "fun dispatchBytes(request: String, body: ByteArray?): BytesReply",
+     "since": "1.1.0",
+     "doc": "Hammer's reply to `request` sent with `body` raw after it, or with none when null: the reply's JSON and the bytes after it, null when it has none. By default it calls [`dispatch`](#HammerHost.dispatch), and throws `IllegalStateException` for a `body`. Hammer before 4.1 fails a request with a body as `InvalidInput`."
+    },
+    {
+     "id": "HammerHost.cacheGet",
+     "kind": "function",
+     "signature": "fun cacheGet(key: ByteArray): ByteArray?",
+     "since": "1.0.0",
+     "doc": "The value cached under `key`, or null when there is none."
+    },
+    {
+     "id": "HammerHost.cacheSet",
+     "kind": "function",
+     "signature": "fun cacheSet(key: ByteArray, value: ByteArray)",
+     "since": "1.0.0",
+     "doc": "Stores `value` under `key`; an empty value removes it."
+    },
+    {
+     "id": "HammerHost.log",
+     "kind": "function",
+     "signature": "fun log(level: LogLevel, message: String)",
+     "since": "1.0.0",
+     "doc": "Writes `message` to the log at `level`."
+    },
+    {
+     "id": "HammerHost.progress",
+     "kind": "function",
+     "signature": "fun progress(report: String)",
+     "since": "1.0.0",
+     "doc": "Reports an action's progress, `{\"fraction\": ..., \"message\": ...}`; does nothing by default."
+    },
+    {
+     "id": "HammerHost.resource",
+     "kind": "function",
+     "signature": "fun resource(name: String): ByteArray?",
+     "since": "1.0.0",
+     "doc": "A file from the package's `resources/`, or null when there is none by that name, or it is empty; null by default."
+    },
+    {
+     "id": "HammerHost.serverRequest",
+     "kind": "function",
+     "signature": "fun serverRequest(request: String, body: ByteArray?): String?",
+     "since": "1.0.0",
+     "doc": "Hammer's reply JSON to a request to a service on the sync server, `{\"service\", \"method\", \"path\", \"headers\"}`, with `body` or none: `{\"status\", \"body\"}` or `{\"error\", \"message\"}`, or null for no reply; null by default."
+    },
+    {
+     "id": "BytesReply",
+     "kind": "class",
+     "signature": "class BytesReply(\n\tval json: String,\n\tval body: ByteArray?,\n)",
+     "since": "1.1.0",
+     "doc": "A reply to [`HammerHost.dispatchBytes`](#HammerHost.dispatchBytes): its JSON, and the bytes after it, or null when it has none.",
+     "members": [
+      {
+       "name": "json",
+       "since": "1.1.0",
+       "doc": ""
+      },
+      {
+       "name": "body",
+       "since": "1.1.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "LogLevel",
+     "kind": "class",
+     "signature": "enum class LogLevel { Info, Warn, Error }",
+     "since": "1.0.0",
+     "doc": "A log line's level, as [`HammerHost.log`](#HammerHost.log) is given it.",
+     "members": [
+      {
+       "name": "Info",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "Warn",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "Error",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "host",
+     "kind": "property",
+     "signature": "var host: HammerHost",
+     "since": "1.0.0",
+     "doc": "The host the kit uses. Hammer's exports set it; tests set it themselves. Until it is set, operations, the cache, and the log throw `IllegalStateException` with `No Hammer host: in a test, set hammer.host to a FakeHammerHost`; [`progress`](#progress) does nothing, [`resource`](#resource) gives null, and [`serverRequest`](#serverRequest) throws [`ServerException`](#ServerException)."
+    }
+   ]
+  },
+  {
+   "name": "Images.kt",
+   "sourceSet": "common",
+   "doc": "",
+   "items": [
+    {
+     "id": "IMAGE_REFERENCE_PREFIX",
+     "kind": "property",
+     "signature": "const val IMAGE_REFERENCE_PREFIX: String",
+     "since": "1.0.0",
+     "doc": "What every image reference starts with.\n\nMarkdown shows a project image as `![image](hammer://image/<id>)`, or with the destination in angle brackets, `<hammer://image/<id>>`. The alt text means nothing: Hammer shows the image's own name. A reference may carry the image's layout after a `?`, `hammer://image/<id>?w=50&align=left`. [`imageReference`](#imageReference) writes a reference; [`parseImageReference`](#parseImageReference) and [`parseImageLayout`](#parseImageLayout) read one, and [`findImageIds`](#findImageIds) finds them in text."
+    },
+    {
+     "id": "imageReference",
+     "kind": "function",
+     "signature": "fun imageReference(imageId: Int): String",
+     "since": "1.0.0",
+     "doc": "The reference to the image `imageId`, `hammer://image/<id>`, for Markdown such as `![image](…)`."
+    },
+    {
+     "id": "ImageAlign",
+     "kind": "class",
+     "signature": "enum class ImageAlign { LEFT, RIGHT }",
+     "since": "1.0.0",
+     "doc": "The side of the text an image sits against; an image without one is centred. `key` is how a reference and a prose block spell it.",
+     "members": [
+      {
+       "name": "LEFT",
+       "since": "1.0.0",
+       "doc": "Against the left side."
+      },
+      {
+       "name": "RIGHT",
+       "since": "1.0.0",
+       "doc": "Against the right side."
+      },
+      {
+       "name": "key",
+       "signature": "val key: String",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "ImageAlign.fromKey",
+     "kind": "function",
+     "signature": "fun fromKey(key: String): ImageAlign?",
+     "since": "1.0.0",
+     "doc": "The side `key` spells, ignoring case; null for anything but `left` and `right`."
+    },
+    {
+     "id": "ImageLayout",
+     "kind": "class",
+     "signature": "data class ImageLayout(\n\tval widthPercent: Int? = null,\n\tval align: ImageAlign? = null,\n)",
+     "since": "1.0.0",
+     "doc": "How an image is laid out on its line: `widthPercent`, 1 to 100, of the text width, and the side it sits against. Null is the default, 70% of the text width and centred.",
+     "members": [
+      {
+       "name": "widthPercent",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "align",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "ImageLayout.width",
+     "kind": "function",
+     "signature": "fun width(value: Long?): Int?",
+     "since": "1.0.0",
+     "doc": "`value` when it is a width Hammer accepts, 1 to 100; null for anything else, which takes the default."
+    },
+    {
+     "id": "imageReference",
+     "kind": "function",
+     "signature": "fun imageReference(imageId: Int, layout: ImageLayout): String",
+     "since": "1.0.0",
+     "doc": "The reference to the image `imageId` laid out as `layout`, such as `hammer://image/12?w=50&align=left`: each setting only when it is set, so a default layout is the plain `imageReference`."
+    },
+    {
+     "id": "parseImageReference",
+     "kind": "function",
+     "signature": "fun parseImageReference(reference: String): Int?",
+     "since": "1.0.0",
+     "doc": "The image id a reference names: `hammer://image/3`, or `<hammer://image/3>`, is 3, and so is `hammer://image/3?w=50&align=left`, whose settings follow the id. Null for anything else, such as another scheme, an id that is empty, not all ASCII digits, or too large for an Int, or settings holding anything but ASCII letters, digits, `=`, and `&`."
+    },
+    {
+     "id": "parseImageLayout",
+     "kind": "function",
+     "signature": "fun parseImageLayout(reference: String): ImageLayout",
+     "since": "1.0.0",
+     "doc": "The layout a reference carries, `w` as a percentage from 1 to 100 and `align` as `left` or `right`. A setting Hammer does not know, or a value out of range, is left at its default, as is the layout of anything that [`parseImageReference`](#parseImageReference) reads no image from."
+    },
+    {
+     "id": "findImageIds",
+     "kind": "function",
+     "signature": "fun findImageIds(markdown: String): Set<Int>",
+     "since": "1.0.0",
+     "doc": "Every image id `markdown` refers to, each once, in the order they first appear: in images, angle-bracket destinations, reference definitions (`[map]: hammer://image/3`), and code alike, as Hammer counts them. A reference is `hammer://image/` and its digits where no letter, digit, `_`, `+`, `.`, or `-` comes just before it and no letter, digit, or `_` just after, so `hammer://image/12x` names none. An id too large for an Int names none either.\n\nAn id can name an image since deleted, for which `image.get` fails as `NotFound`:\n\n```kotlin\nval images = findImageIds(markdown).mapNotNull { id ->\n\ttry {\n\t\tHammer.image.get(request.project, id)\n\t} catch (e: OperationException) {\n\t\tif (e.kind == \"NotFound\") null else throw e\n\t}\n}\n```"
+    },
+    {
+     "id": "getImage",
+     "kind": "function",
+     "signature": "fun getImage(project: String, reference: String): ImageContent",
+     "since": "1.0.0",
+     "doc": "The image a reference names, as [`parseImageReference`](#parseImageReference) reads it, with its bytes: `image.get`, which the manifest must ask for. Throws [`OperationException`](#OperationException) of kind `InvalidInput` for a reference that names no image, and as `image.get` does for one not in `project`."
+    }
+   ]
+  },
+  {
+   "name": "Markdown.kt",
+   "sourceSet": "common",
+   "doc": "",
+   "items": [
+    {
+     "id": "markdownText",
+     "kind": "function",
+     "signature": "fun markdownText(text: String): String",
+     "since": "1.1.0",
+     "doc": "`text` as it should read in Markdown, such as a name or a message on an action's page, with what would format it escaped: ``\\ * _ ` [ ] < > # | ~ =`` anywhere, and at the start of a line, after any spaces, a `-` or `+`, or the `.` or `)` after a number, which would start a list. The Rust kit's `markdown_text` and the C kit's `hammer_put_markdown_text` escape the same way.\n\n```kotlin\nActionReply.document(scenes.joinToString(\"\\n\") { \"- ${markdownText(it.name)}\" })\n```"
+    }
+   ]
+  },
+  {
+   "name": "Operations.kt",
+   "sourceSet": "common",
+   "doc": "",
+   "items": [
+    {
+     "id": "OperationEnumSerializer",
+     "kind": "class",
+     "signature": "abstract class OperationEnumSerializer<E : Enum<E>>(\n\tserialName: String,\n\tentries: List<E>,\n\tunknown: E,\n\tvalue: (E) -> String,\n) : KSerializer<E>",
+     "since": "1.0.0",
+     "doc": "A generated enum's serializer, public only for the generated code in `hammer.ops`. A value this kit doesn't know, such as an entry kind added in a later Hammer, reads as `unknown` rather than failing the whole output; `unknown` can't be sent."
+    },
+    {
+     "id": "Base64Bytes",
+     "kind": "class",
+     "signature": "object Base64Bytes : KSerializer<ByteArray>",
+     "since": "1.0.0",
+     "doc": "Binary content, such as an exported file or an image, which operations carry as base64 text. Public only for the generated code in `hammer.ops`."
+    }
+   ]
+  },
+  {
+   "name": "Requests.kt",
+   "sourceSet": "common",
+   "doc": "",
+   "items": [
+    {
+     "id": "WithSettings",
+     "kind": "class",
+     "signature": "interface WithSettings",
+     "since": "1.0.0",
+     "doc": "A request carrying the plugin's settings; every request type is one.",
+     "members": [
+      {
+       "name": "settings",
+       "signature": "val settings: JsonObject",
+       "since": "1.0.0",
+       "doc": "Each declared setting's current value, by its key. `WithSettings.settings` reads them into a class."
+      }
+     ]
+    },
+    {
+     "id": "WithSettings.settings",
+     "kind": "function",
+     "signature": "inline fun <reified T> WithSettings.settings(): T",
+     "since": "1.0.0",
+     "doc": "The settings read into a `T`, a `@Serializable` class with a property per setting. Unknown keys are ignored, and a property with a default may be missing; [`ActionRequest.input`](#ActionRequest) and [`ActionRequest.state`](#ActionRequest) read the same way.\n\n```kotlin\n@Serializable\nclass HelloSettings(val greeting: String)\n\nval greeting = request.settings<HelloSettings>().greeting\n```"
+    },
+    {
+     "id": "ExportRequest",
+     "kind": "class",
+     "signature": "class ExportRequest(\n\tval format: String,\n\tval projectName: String,\n\tval language: String = \"en\",\n\tval topLevelAsChapters: Boolean = true,\n\tval chapters: List<ExportRequest.Chapter> = emptyList(),\n\tval settings: JsonObject = JsonObject(emptyMap()),\n\tval locale: String? = null,\n\tval images: List<ExportRequest.Image> = emptyList(),\n\tval coverImageId: Int? = null,\n) : WithSettings",
+     "since": "1.0.0",
+     "doc": "What the `export` export is given: one of the manifest's export formats, and the story.",
+     "members": [
+      {
+       "name": "format",
+       "since": "1.0.0",
+       "doc": "The manifest's `format` being exported."
+      },
+      {
+       "name": "projectName",
+       "since": "1.0.0",
+       "doc": "The project's name."
+      },
+      {
+       "name": "language",
+       "since": "1.0.0",
+       "doc": "The project's language tag, which Hammer always sends."
+      },
+      {
+       "name": "topLevelAsChapters",
+       "since": "1.0.0",
+       "doc": "Whether the top-level groups of the scene tree are the chapters: the Export dialog's option, and `treatTopLevelAsChapters` on `project.export`."
+      },
+      {
+       "name": "chapters",
+       "since": "1.0.0",
+       "doc": "The story, chapter by chapter."
+      },
+      {
+       "name": "settings",
+       "since": "1.0.0",
+       "doc": "Each declared setting's current value, by its key. [`WithSettings.settings`](#WithSettings) reads them into a class."
+      },
+      {
+       "name": "locale",
+       "since": "1.0.0",
+       "doc": "The UI's BCP 47 tag, such as `fr-CA`, for replying in the user's language; null when unknown."
+      },
+      {
+       "name": "images",
+       "since": "1.0.0",
+       "doc": "For a format whose manifest entry sets `images = true`, each project image the story refers to whose file Hammer could read, sorted by id, and the cover with `cover = true`; empty otherwise."
+      },
+      {
+       "name": "coverImageId",
+       "since": "1.0.0",
+       "doc": "The cover's id among `images`, with `cover = true`; null when the project has none or it could not be read."
+      },
+      {
+       "name": "cover",
+       "signature": "val cover: ExportRequest.Image?",
+       "since": "1.0.0",
+       "doc": "The cover among `images`, or null when there is none."
+      }
+     ]
+    },
+    {
+     "id": "ExportRequest.Chapter",
+     "kind": "class",
+     "signature": "class Chapter(\n\tval name: String,\n\tval scenes: List<String> = emptyList(),\n\tval prose: List<List<JsonElement>> = emptyList(),\n)",
+     "since": "1.0.0",
+     "doc": "A chapter's scenes: as markdown in `scenes`, or, for a format whose manifest entry sets `input = \"prose\"`, in `prose` as Hammer's parsed blocks, one list of blocks per scene.\n\nMarkdown shows an image as `![image](hammer://image/<id>)`, which [`findImageIds`](#findImageIds) and [`parseImageReference`](#parseImageReference) read. In prose, with `images = true`, a line holding only an image is a block `{\"type\": \"image\", \"id\": 5, \"name\": \"Map\"}`, which [`proseImageId`](#proseImageId) reads, and [`proseImageLayout`](#proseImageLayout) the layout the user gave it (`\"width\"` and `\"align\"`); without it, the image is a paragraph of its name. An image inside a line, or one whose file Hammer could not read, is its name as text, never a block.",
+     "members": [
+      {
+       "name": "name",
+       "since": "1.0.0",
+       "doc": "The chapter's name."
+      },
+      {
+       "name": "scenes",
+       "since": "1.0.0",
+       "doc": "Each scene as markdown; empty with `input = \"prose\"`."
+      },
+      {
+       "name": "prose",
+       "since": "1.0.0",
+       "doc": "Each scene as its blocks, with `input = \"prose\"`; empty otherwise."
+      }
+     ]
+    },
+    {
+     "id": "ExportRequest.Image",
+     "kind": "class",
+     "signature": "class Image(\n\tval id: Int,\n\tval name: String,\n\tval extension: String,\n\tval mimeType: String,\n\tval base64: String,\n)",
+     "since": "1.0.0",
+     "doc": "A project image and its file: `image.get`'s `hammer.ops.ImageContent` with `mimeType` added.\n\n```kotlin\nrequest.chapters.flatMap { it.prose }.flatten().forEach { block ->\n\tval image = proseImageId(block)?.let(request::image)\n\tif (image != null) addFile(\"images/${image.id}.${image.extension}\", image.content)\n}\n```",
+     "members": [
+      {
+       "name": "id",
+       "since": "1.0.0",
+       "doc": "The image's id, as references and prose blocks name it."
+      },
+      {
+       "name": "name",
+       "since": "1.0.0",
+       "doc": "The image's name."
+      },
+      {
+       "name": "extension",
+       "since": "1.0.0",
+       "doc": "The file's extension, without the dot."
+      },
+      {
+       "name": "mimeType",
+       "since": "1.0.0",
+       "doc": "The file's media type; `application/octet-stream` when Hammer does not know `extension`."
+      },
+      {
+       "name": "base64",
+       "serialName": "content",
+       "since": "1.0.0",
+       "doc": "The file as Hammer sent it, standard padded base64; `content` in the JSON."
+      },
+      {
+       "name": "content",
+       "signature": "val content: ByteArray",
+       "since": "1.0.0",
+       "doc": "The file's bytes, decoded from `base64` when first read, which throws `IllegalArgumentException` for text that is not base64."
+      }
+     ]
+    },
+    {
+     "id": "ExportRequest.image",
+     "kind": "function",
+     "signature": "fun image(id: Int): ExportRequest.Image?",
+     "since": "1.0.0",
+     "doc": "The image `id` among [`images`](#ExportRequest), or null when it is not there."
+    },
+    {
+     "id": "proseImageId",
+     "kind": "function",
+     "signature": "fun proseImageId(block: JsonElement): Int?",
+     "since": "1.0.0",
+     "doc": "The id of a prose `image` block, `{\"type\": \"image\", \"id\": 5, \"name\": \"Map\"}`; null for any other block."
+    },
+    {
+     "id": "proseImageLayout",
+     "kind": "function",
+     "signature": "fun proseImageLayout(block: JsonElement): ImageLayout",
+     "since": "1.0.0",
+     "doc": "The layout of a prose `image` block, `{\"type\": \"image\", \"id\": 5, \"name\": \"Map\", \"width\": 50, \"align\": \"left\"}`: Hammer writes `width`, 1 to 100 percent of the text width, and `align`, `left` or `right`, each only when the user set one, so either can be missing. A missing key, a value out of range, and any other block give the default, 70% of the text width and centred."
+    },
+    {
+     "id": "ActionRequest",
+     "kind": "class",
+     "signature": "class ActionRequest(\n\tval action: String,\n\tval project: String,\n\tval settings: JsonObject = JsonObject(emptyMap()),\n\tval input: JsonObject = JsonObject(emptyMap()),\n\tval context: ActionRequest.Context = Context(),\n\tval button: String? = null,\n\tval changed: String? = null,\n\tval state: JsonElement? = null,\n\tval resumed: Boolean = false,\n\tval locale: String? = null,\n) : WithSettings",
+     "since": "1.0.0",
+     "doc": "What the `action` export is given: one of the manifest's `[[actions]]`, run from a screen of a project.",
+     "members": [
+      {
+       "name": "action",
+       "since": "1.0.0",
+       "doc": "The action's `name` in the manifest."
+      },
+      {
+       "name": "project",
+       "since": "1.0.0",
+       "doc": "The project's name, which operations take as their `project`."
+      },
+      {
+       "name": "settings",
+       "since": "1.0.0",
+       "doc": "Each declared setting's current value, by its key. [`WithSettings.settings`](#WithSettings) reads them into a class."
+      },
+      {
+       "name": "input",
+       "since": "1.0.0",
+       "doc": "A value for each field of the page the user was on; on the first call, the action's `[[actions.field]]`s. `ActionRequest.input` reads it into a class."
+      },
+      {
+       "name": "context",
+       "since": "1.0.0",
+       "doc": "Where the action was run from."
+      },
+      {
+       "name": "button",
+       "since": "1.0.0",
+       "doc": "The id of the button pressed; null on the first call, which opens the action or runs the manifest's fields."
+      },
+      {
+       "name": "changed",
+       "since": "1.0.0",
+       "doc": "The key of the [`ActionReply.Field.onChange`](#ActionReply.Field) field whose change made this call; null for any other. Needs Hammer 4.1."
+      },
+      {
+       "name": "state",
+       "since": "1.0.0",
+       "doc": "The last page's [`ActionReply.Page.state`](#ActionReply.Page), as it was written; null on the first call. See `state`."
+      },
+      {
+       "name": "resumed",
+       "since": "1.0.0",
+       "doc": "Set on the first call after Hammer restored a run the user had left, which it does for an action with `keep = true` in the manifest."
+      },
+      {
+       "name": "locale",
+       "since": "1.0.0",
+       "doc": "The UI's BCP 47 tag, such as `fr-CA`, for replying in the user's language; null when unknown."
+      }
+     ]
+    },
+    {
+     "id": "ActionRequest.Context",
+     "kind": "class",
+     "signature": "class Context(\n\tval place: String = \"project\",\n\tval id: Int? = null,\n)",
+     "since": "1.0.0",
+     "doc": "The screen it was run from, `place`: `project`, `scene`, `note`, `entry`, or `event`; and the `id` of the item shown there, null for `project`.",
+     "members": [
+      {
+       "name": "place",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "id",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "ActionRequest.input",
+     "kind": "function",
+     "signature": "inline fun <reified T> ActionRequest.input(): T",
+     "since": "1.0.0",
+     "doc": "The action's input read into a `T`, a `@Serializable` class with a property per field of the page, named for its key: a `String` for text or choice, a `Boolean` for bool, an `Int` for int, a `List<Int>` for scenes (`Int?` with `multiple = false`), an [`EntityRef`](#EntityRef) or null for entity (`List<EntityRef>` with `multiple = true`), and a [`PickedFile`](#PickedFile) or null for file. A markdown field has no value, so no property.\n\nA required entity or file is null only in a change call, or one from a button with `validate = false`, which Hammer makes without checking the fields."
+    },
+    {
+     "id": "ActionRequest.state",
+     "kind": "function",
+     "signature": "inline fun <reified T> ActionRequest.state(): T?",
+     "since": "1.0.0",
+     "doc": "The request's state read into a `T`, as [`stateOf`](#stateOf) wrote it: null when there is none, or it is not a `T`."
+    },
+    {
+     "id": "stateOf",
+     "kind": "function",
+     "signature": "inline fun <reified T> stateOf(value: T): JsonElement",
+     "since": "1.0.0",
+     "doc": "`value` as JSON, for a page's [`ActionReply.Page.state`](#ActionReply.Page); [`ActionRequest.state`](#ActionRequest) reads it back. A plugin keeps nothing in memory between calls, so what the next call needs goes here."
+    },
+    {
+     "id": "ActionReply",
+     "kind": "class",
+     "signature": "class ActionReply(\n\tval page: ActionReply.Page? = null,\n\tval message: String? = null,\n\tval errors: Map<String, String> = emptyMap(),\n\tval open: ActionReply.Open? = null,\n)",
+     "since": "1.0.0",
+     "doc": "What the `action` export returns; every part is optional, and the default ends the action without a word. A `page` is shown in the action's dialog, where pressing one of its buttons calls the action again with the button's id, the page's values as [`ActionRequest.input`](#ActionRequest), and the page's state. A `message` is shown briefly, whatever else the reply does. `errors` keep the user on the page they were on, with what they entered and its state; `open` ends the action and goes to an item. A reply with none of `page`, `errors`, or `open` ends the action or, after a change call ([`ActionReply.Field.onChange`](#ActionReply.Field)), leaves the page as it was.",
+     "members": [
+      {
+       "name": "page",
+       "since": "1.0.0",
+       "doc": "The page to show in place of the one showing."
+      },
+      {
+       "name": "message",
+       "since": "1.0.0",
+       "doc": "A line shown briefly."
+      },
+      {
+       "name": "errors",
+       "since": "1.0.0",
+       "doc": "Messages by field key, shown under each field; a key of `\"\"`, or one that is no field's, is shown for the whole page."
+      },
+      {
+       "name": "open",
+       "since": "1.0.0",
+       "doc": "The item to end the action by going to."
+      }
+     ]
+    },
+    {
+     "id": "ActionReply.Page",
+     "kind": "class",
+     "signature": "class Page(\n\tval title: String? = null,\n\tval markdown: String? = null,\n\tval fields: List<ActionReply.Field> = emptyList(),\n\tval buttons: List<ActionReply.Button> = emptyList(),\n\tval state: JsonElement? = null,\n)",
+     "since": "1.0.0",
+     "doc": "What the dialog shows: `title`, `markdown`, the `fields` in order, and `buttons`. A page with markdown and no fields can be copied, and saved as a note when it has no buttons either.",
+     "members": [
+      {
+       "name": "title",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "markdown",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "fields",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "buttons",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "state",
+       "since": "1.0.0",
+       "doc": "Handed back untouched as the next call's [`ActionRequest.state`](#ActionRequest), usually from [`stateOf`](#stateOf). Hammer never reads it, and fails a call whose state is over 1 MiB as JSON."
+      }
+     ]
+    },
+    {
+     "id": "ActionReply.Field",
+     "kind": "class",
+     "signature": "class Field",
+     "since": "1.0.0",
+     "doc": "A field of a page, made by [`text`](#ActionReply.Field.text), [`bool`](#ActionReply.Field.bool), [`int`](#ActionReply.Field.int), [`choice`](#ActionReply.Field.choice), [`scenes`](#ActionReply.Field.scenes), [`entity`](#ActionReply.Field.entity), [`file`](#ActionReply.Field.file), or `markdown`. Its value comes back in the next call's input under `key`: a string for text and choice, a bool, an integer, for scenes a list of scene ids (one id or null when not `multiple`), for entity an [`EntityRef`](#EntityRef) or null (a list of them when `multiple`), and for file a [`PickedFile`](#PickedFile) or null; markdown has none. Hammer checks `required`, an int's bounds, a choice's options, that an entity's picks exist and match its filters, and a file's size and extension before calling, unless the button pressed skips them or a change makes the call.",
+     "members": [
+      {
+       "name": "key",
+       "signature": "val key: String",
+       "since": "1.0.0",
+       "doc": "The key its value comes back under."
+      },
+      {
+       "name": "type",
+       "signature": "val type: String",
+       "since": "1.0.0",
+       "doc": "`text`, `bool`, `int`, `choice`, `scenes`, `entity`, `file`, or `markdown`."
+      },
+      {
+       "name": "hint",
+       "signature": "val hint: String?",
+       "since": "1.0.0",
+       "doc": "More text shown with the field."
+      },
+      {
+       "name": "required",
+       "signature": "val required: Boolean",
+       "since": "1.0.0",
+       "doc": "For text, not blank; for scenes, not empty; for entity and file, a pick."
+      },
+      {
+       "name": "default",
+       "signature": "val default: JsonElement?",
+       "since": "1.0.0",
+       "doc": "The initial value; null for the type's own: false, `min` or 0, the first option, \"\", or none. A file field has none."
+      },
+      {
+       "name": "min",
+       "signature": "val min: Int?",
+       "since": "1.0.0",
+       "doc": "An int's least value."
+      },
+      {
+       "name": "max",
+       "signature": "val max: Int?",
+       "since": "1.0.0",
+       "doc": "An int's greatest value."
+      },
+      {
+       "name": "options",
+       "signature": "val options: List<ActionReply.Field.Option>",
+       "since": "1.0.0",
+       "doc": "A choice's options."
+      },
+      {
+       "name": "format",
+       "signature": "val format: TextFormat",
+       "since": "1.0.0",
+       "doc": "What edits a text field."
+      },
+      {
+       "name": "multiline",
+       "signature": "val multiline: Boolean",
+       "since": "1.0.0",
+       "doc": "Whether a plain text field takes several lines."
+      },
+      {
+       "name": "kinds",
+       "signature": "val kinds: List<String>",
+       "since": "1.0.0",
+       "doc": "An entity's kinds of item: `scene`, `note`, `entry`, or `event`; all four when empty."
+      },
+      {
+       "name": "entryTypes",
+       "signature": "val entryTypes: List<String>",
+       "serialName": "entry_types",
+       "since": "1.0.0",
+       "doc": "An entity's types of entry: `person`, `place`, `thing`, `event`, or `idea`; any when empty. `entry_types` in the JSON and the manifest."
+      },
+      {
+       "name": "tags",
+       "signature": "val tags: List<String>",
+       "since": "1.0.0",
+       "doc": "An entity's tags: an item needs one of them; any item when empty."
+      },
+      {
+       "name": "extensions",
+       "signature": "val extensions: List<String>",
+       "since": "1.1.0",
+       "doc": "A file's extensions, lowercase and without the dot, such as `zip`; any file when empty."
+      },
+      {
+       "name": "maxMib",
+       "signature": "val maxMib: Int?",
+       "serialName": "max_mib",
+       "since": "1.1.0",
+       "doc": "The largest file a file field takes, in MiB, from 1 to `FILE_MAX_MIB`; null for `FILE_DEFAULT_MIB`. `max_mib` in the JSON and the manifest."
+      },
+      {
+       "name": "markdown",
+       "signature": "val markdown: String?",
+       "since": "1.1.0",
+       "doc": "A markdown field's text."
+      },
+      {
+       "name": "onChange",
+       "signature": "val onChange: Boolean",
+       "serialName": "on_change",
+       "since": "1.1.0",
+       "doc": "Calls the action when the user changes the value, with [`ActionRequest.changed`](#ActionRequest) set to the field's `key`, no button, the page's values as they stand, and its state. Only for a bool, choice, scenes, or entity field; Hammer refuses it on any other. A field of several picks calls once, when its picker closes. Hammer checks nothing first, and the page takes no edits until the reply. A page in reply takes this one's place starting from its own defaults, so pass back what was entered; one replacing the first page keeps its Run button. A reply with no page, errors, or item to open leaves the page as it was. `on_change` in the JSON and the manifest. Needs Hammer 4.1; an older one ignores it.\n\n```kotlin\n// Asks for a gender only for a noun.\nval pos = request.input[\"pos\"]?.jsonPrimitive?.content\nval gender = request.input[\"gender\"]?.jsonPrimitive?.content\nPage(\n\tfields = listOfNotNull(\n\t\tField.choice(\"pos\", \"Part of speech\", parts, default = pos, onChange = true),\n\t\tField.choice(\"gender\", \"Gender\", genders, default = gender).takeIf { pos == \"noun\" },\n\t),\n)\n```"
+      },
+      {
+       "name": "label",
+       "signature": "val label: String",
+       "since": "1.0.0",
+       "doc": "The text shown with the field; empty for a markdown field."
+      },
+      {
+       "name": "multiple",
+       "signature": "val multiple: Boolean",
+       "since": "1.0.0",
+       "doc": "Whether the value is a list: by default for scenes, not for an entity."
+      },
+      {
+       "name": "FILE_DEFAULT_MIB",
+       "signature": "const val FILE_DEFAULT_MIB: Int = 8",
+       "since": "1.1.0",
+       "doc": "The largest file a file field takes, in MiB, when it does not say."
+      },
+      {
+       "name": "FILE_MAX_MIB",
+       "signature": "const val FILE_MAX_MIB: Int = 32",
+       "since": "1.1.0",
+       "doc": "The most a file field's `maxMib` may be."
+      }
+     ]
+    },
+    {
+     "id": "ActionReply.Field.Option",
+     "kind": "class",
+     "signature": "class Option(\n\tval value: String,\n\tval label: String,\n)",
+     "since": "1.0.0",
+     "doc": "One of a choice's options: `value` is what comes back in the input, `label` what is shown.",
+     "members": [
+      {
+       "name": "value",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "label",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "ActionReply.Field.text",
+     "kind": "function",
+     "signature": "fun text(\n\tkey: String,\n\tlabel: String,\n\thint: String? = null,\n\trequired: Boolean = false,\n\tdefault: String? = null,\n\tformat: TextFormat = TextFormat.Plain,\n\tmultiline: Boolean = false,\n): ActionReply.Field",
+     "since": "1.0.0",
+     "doc": "Text, edited as `format` says; `multiline` is for plain text. The value is markdown for the rich formats."
+    },
+    {
+     "id": "ActionReply.Field.bool",
+     "kind": "function",
+     "signature": "fun bool(\n\tkey: String,\n\tlabel: String,\n\thint: String? = null,\n\tdefault: Boolean? = null,\n\tonChange: Boolean = false,\n): ActionReply.Field",
+     "since": "1.0.0",
+     "doc": "A checkbox: true or false."
+    },
+    {
+     "id": "ActionReply.Field.int",
+     "kind": "function",
+     "signature": "fun int(\n\tkey: String,\n\tlabel: String,\n\thint: String? = null,\n\tdefault: Int? = null,\n\tmin: Int? = null,\n\tmax: Int? = null,\n): ActionReply.Field",
+     "since": "1.0.0",
+     "doc": "A whole number, within `min` and `max` when they are given."
+    },
+    {
+     "id": "ActionReply.Field.choice",
+     "kind": "function",
+     "signature": "fun choice(\n\tkey: String,\n\tlabel: String,\n\toptions: List<ActionReply.Field.Option>,\n\thint: String? = null,\n\tdefault: String? = null,\n\tonChange: Boolean = false,\n): ActionReply.Field",
+     "since": "1.0.0",
+     "doc": "A choice of `options`, at least one; `default` is an option's value, and so is the field's value."
+    },
+    {
+     "id": "ActionReply.Field.markdown",
+     "kind": "function",
+     "signature": "fun markdown(key: String, markdown: String): ActionReply.Field",
+     "since": "1.1.0",
+     "doc": "Markdown shown among the fields, such as a heading over a group of them; [`markdown`](#ActionReply.Field) must not be blank. It has no label and takes no input, so `key` is not in the next call's input, and an error under it is shown for the whole page. Needs Hammer 4.1: an older one refuses to install a plugin whose manifest has a markdown field, and fails a reply with one."
+    },
+    {
+     "id": "ActionReply.Field.scenes",
+     "kind": "function",
+     "signature": "fun scenes(\n\tkey: String,\n\tlabel: String,\n\thint: String? = null,\n\trequired: Boolean = false,\n\tmultiple: Boolean = true,\n\tdefault: List<Int>? = null,\n\tonChange: Boolean = false,\n): ActionReply.Field",
+     "since": "1.0.0",
+     "doc": "Scenes picked from the project's tree: a list of ids, or with `multiple` false, one id or null. `default` is the ids picked at first; when not `multiple`, more than one leaves none picked."
+    },
+    {
+     "id": "ActionReply.Field.entity",
+     "kind": "function",
+     "signature": "fun entity(\n\tkey: String,\n\tlabel: String,\n\thint: String? = null,\n\trequired: Boolean = false,\n\tkinds: List<String> = emptyList(),\n\tentryTypes: List<String> = emptyList(),\n\ttags: List<String> = emptyList(),\n\tmultiple: Boolean = false,\n\tdefault: EntityRef? = null,\n\tonChange: Boolean = false,\n): ActionReply.Field",
+     "since": "1.0.0",
+     "doc": "An item of the project picked by name: one [`EntityRef`](#EntityRef) or null, or with `multiple` a list. The picker offers `kinds` of item (`scene`, `note`, `entry`, `event`; all four when empty); of entries, those of `entryTypes` (`person`, `place`, `thing`, `event`, `idea`; any when empty), which Hammer refuses when `kinds` leaves out `entry`; and with `tags`, only items tagged with one of them. `default` is picked at first; Hammer shows a default that is gone or does not match as empty.\n\n```kotlin\nField.entity(\"who\", \"Character\", kinds = listOf(\"entry\"), entryTypes = listOf(\"person\"), default = here)\n```"
+    },
+    {
+     "id": "ActionReply.Field.entity",
+     "kind": "function",
+     "signature": "fun entity(\n\tkey: String,\n\tlabel: String,\n\thint: String? = null,\n\trequired: Boolean = false,\n\tkinds: List<String> = emptyList(),\n\tentryTypes: List<String> = emptyList(),\n\ttags: List<String> = emptyList(),\n\tmultiple: Boolean = true,\n\tdefault: List<EntityRef>,\n\tonChange: Boolean = false,\n): ActionReply.Field",
+     "since": "1.0.0",
+     "doc": "An `entity` field starting with the items in `default`: a list, or with `multiple` false, one item. Throws `IllegalArgumentException` for more than one `default` when not `multiple`."
+    },
+    {
+     "id": "ActionReply.Field.file",
+     "kind": "function",
+     "signature": "fun file(\n\tkey: String,\n\tlabel: String,\n\thint: String? = null,\n\trequired: Boolean = false,\n\textensions: List<String> = emptyList(),\n\tmaxMib: Int? = null,\n): ActionReply.Field",
+     "since": "1.1.0",
+     "doc": "One file the user picks from their device: a [`PickedFile`](#PickedFile), or null until one is picked. The bytes are not in the value; [`PickedFile.read`](#PickedFile.read) gets them. The picker offers files with one of `extensions`, each 1 to 16 lowercase letters and digits without the dot; any file when empty. `maxMib` is the largest it takes, from 1 to [`FILE_MAX_MIB`](#ActionReply.Field); [`FILE_DEFAULT_MIB`](#ActionReply.Field) when null.\n\nHammer refuses a file too large or of another extension when it is picked, saying why under the field. It also refuses one too large to read on the device, about 16 MiB on a typical Android phone, so keep the default for a plugin meant for phones. Needs Hammer 4.1: an older one refuses to install a plugin whose manifest has a file field, and fails to show a page with one.\n\n```kotlin\nField.file(\"file\", \"File\", required = true, extensions = listOf(\"txt\", \"md\"), maxMib = 1)\n```"
+    },
+    {
+     "id": "ActionReply.Button",
+     "kind": "class",
+     "signature": "class Button(\n\tval id: String,\n\tval label: String,\n\tval primary: Boolean = false,\n\tval inline: Boolean = false,\n\tval validate: Boolean = true,\n)",
+     "since": "1.0.0",
+     "doc": "A button of a page, showing `label`: pressing it calls the action again with `id` as [`ActionRequest.button`](#ActionRequest). `primary` marks the main one to press. It sits in the dialog's footer, or when `inline` under the markdown, for acting on something in it. With `validate` false, Hammer calls without checking the fields, as it should for Back or Cancel.",
+     "members": [
+      {
+       "name": "id",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "label",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "primary",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "inline",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "validate",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "ActionReply.Open",
+     "kind": "class",
+     "signature": "class Open(\n\tval place: String,\n\tval id: Int? = null,\n)",
+     "since": "1.0.0",
+     "doc": "An item for Hammer to go to: `place` is `project`, `scene`, `note`, `entry`, or `event`, and `id` the item's (null for `project`). An id that does not exist fails.\n\n```kotlin\nActionReply(message = \"Added $name\", open = ActionReply.Open(\"entry\", entry.id))\n```",
+     "members": [
+      {
+       "name": "place",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "id",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "ActionReply.toJson",
+     "kind": "function",
+     "signature": "fun toJson(): String",
+     "since": "1.0.0",
+     "doc": "What the `action` export returns for this reply, without the parts left unset. `action` calls it."
+    },
+    {
+     "id": "ActionReply.message",
+     "kind": "function",
+     "signature": "fun message(message: String): ActionReply",
+     "since": "1.0.0",
+     "doc": "Ends the action, showing [`message`](#ActionReply) briefly."
+    },
+    {
+     "id": "ActionReply.document",
+     "kind": "function",
+     "signature": "fun document(markdown: String, title: String? = null): ActionReply",
+     "since": "1.0.0",
+     "doc": "Shows `markdown` alone, under `title` when given: a report the user can copy or save as a note. Escape names and other plain text in it with [`markdownText`](#markdownText)."
+    },
+    {
+     "id": "EntityRef",
+     "kind": "class",
+     "signature": "data class EntityRef(\n\tval kind: String,\n\tval id: Int,\n)",
+     "since": "1.0.0",
+     "doc": "An item of the project, as an entity field's value: `kind` is `scene`, `note`, `entry`, or `event`, and `id` the item's. A plugin's input class reads one field as `EntityRef?` and one with `multiple` as `List<EntityRef>`; `ActionReply.Open(ref.kind, ref.id)` goes to it.",
+     "members": [
+      {
+       "name": "kind",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "id",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "PickedFile",
+     "kind": "class",
+     "signature": "class PickedFile(\n\tval key: String,\n\tval name: String,\n\tval extension: String,\n\tval size: Long,\n)",
+     "since": "1.1.0",
+     "doc": "A file the user picked in a file field: `key` the field's, `name` without its directory, `extension` lowercase and without the dot (`\"\"` when it has none), and `size` in bytes. A plugin's input class reads a file field as `PickedFile?`, or as `PickedFile` when it is required and Hammer checks the fields before every call that reads it (see [`input`](#ActionRequest.input)); a value without all four keys, or with one of the wrong type, fails to decode. [`read`](#PickedFile.read) gets its bytes.\n\nOnly the action call given the file can read it: the next page, and a run restored with `keep`, start with file fields empty, so keep what later calls need in the page's state or the cache.\n\n```kotlin\n@Serializable\nclass ReadInput(val file: PickedFile)\n\nval file = request.input<ReadInput>().file\nval words = file.read().decodeToString().words().size\n```",
+     "members": [
+      {
+       "name": "key",
+       "since": "1.1.0",
+       "doc": ""
+      },
+      {
+       "name": "name",
+       "since": "1.1.0",
+       "doc": ""
+      },
+      {
+       "name": "extension",
+       "since": "1.1.0",
+       "doc": ""
+      },
+      {
+       "name": "size",
+       "since": "1.1.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "PickedFile.read",
+     "kind": "function",
+     "signature": "fun read(): ByteArray",
+     "since": "1.1.0",
+     "doc": "The file's bytes, which Hammer sends raw through `action.file`; needs no permission. Throws [`OperationException`](#OperationException): of kind `NotFound` outside the action call whose input held this file, and `Failed` when the file is too large for the device.\n\nThe bytes and what is made of them are in memory at once, so check [`size`](#PickedFile) first. They are in Kotlin/Wasm's own heap, which the manifest's `[limits] memory` does not raise: Hammer caps it at 1 GiB, or half of its own heap when that is less."
+    },
+    {
+     "id": "TextFormat",
+     "kind": "class",
+     "signature": "enum class TextFormat { Plain, Rich, RichExtended }",
+     "since": "1.0.0",
+     "doc": "What edits a text field: an ordinary text field, or the scene editor, whose value is markdown.",
+     "members": [
+      {
+       "name": "Plain",
+       "serialName": "plain",
+       "since": "1.0.0",
+       "doc": "An ordinary text field; `plain` in the manifest."
+      },
+      {
+       "name": "Rich",
+       "serialName": "rich",
+       "since": "1.0.0",
+       "doc": "The scene editor with its format bar; `rich` in the manifest."
+      },
+      {
+       "name": "RichExtended",
+       "serialName": "rich-extended",
+       "since": "1.0.0",
+       "doc": "The scene editor with the extended format bar: highlight, task lists, and tables; `rich-extended` in the manifest."
+      }
+     ]
+    },
+    {
+     "id": "DiagnoseRequest",
+     "kind": "class",
+     "signature": "class DiagnoseRequest(\n\tval diagnostics: String,\n\tval paragraphs: List<String>,\n\tval language: String? = null,\n\tval settings: JsonObject = JsonObject(emptyMap()),\n\tval locale: String? = null,\n\tval project: String = \"\",\n) : WithSettings",
+     "since": "1.0.0",
+     "doc": "What the `diagnose` export is given: paragraphs of plain text to check for one of the manifest's `[[diagnostics]]`.",
+     "members": [
+      {
+       "name": "diagnostics",
+       "since": "1.0.0",
+       "doc": "The entry's `name` in the manifest."
+      },
+      {
+       "name": "paragraphs",
+       "since": "1.0.0",
+       "doc": "The paragraphs to check, which a [`Diagnostic`](#Diagnostic) names by index."
+      },
+      {
+       "name": "language",
+       "since": "1.0.0",
+       "doc": "The project's BCP 47 tag, or null when it has none."
+      },
+      {
+       "name": "settings",
+       "since": "1.0.0",
+       "doc": "Each declared setting's current value, by its key. [`WithSettings.settings`](#WithSettings) reads them into a class."
+      },
+      {
+       "name": "locale",
+       "since": "1.0.0",
+       "doc": "The UI's BCP 47 tag, such as `fr-CA`, for replying in the user's language; null when unknown."
+      },
+      {
+       "name": "project",
+       "since": "1.0.0",
+       "doc": "The name of the project the text belongs to, for operations such as `entry.list`."
+      }
+     ]
+    },
+    {
+     "id": "Diagnostic",
+     "kind": "class",
+     "signature": "class Diagnostic(\n\tval paragraph: Int,\n\tval start: Int,\n\tval end: Int,\n\tval message: String,\n\tval fixes: List<Fix> = emptyList(),\n\tval severity: Severity = Severity.Error,\n)",
+     "since": "1.0.0",
+     "doc": "An issue in paragraph `paragraph` from `start` to `end`, indexes into that paragraph's String, as a [`Word`](#Word)'s `start` and `end` and a LanguageTool [`match`](#languagetool.Match)'s `offset` and `end` are. The kit turns them into the UTF-8 offsets Hammer reads. `message` says what is wrong, `fixes` are what could replace it, and `severity` is how it is underlined.",
+     "members": [
+      {
+       "name": "paragraph",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "start",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "end",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "message",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "fixes",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "severity",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "Severity",
+     "kind": "class",
+     "signature": "enum class Severity { Error, Suggestion }",
+     "since": "1.0.0",
+     "doc": "How Hammer underlines a [`Diagnostic`](#Diagnostic).",
+     "members": [
+      {
+       "name": "Error",
+       "since": "1.0.0",
+       "doc": "A mistake: a wavy underline."
+      },
+      {
+       "name": "Suggestion",
+       "since": "1.0.0",
+       "doc": "Something the user may want to change: a quieter, dotted underline."
+      }
+     ]
+    },
+    {
+     "id": "Fix",
+     "kind": "class",
+     "signature": "class Fix(\n\tval replacement: String,\n\tval label: String? = null,\n)",
+     "since": "1.0.0",
+     "doc": "Text to put in place of a [`Diagnostic`](#Diagnostic)'s range. The user sees `label` instead of `replacement` when there is one: give it where the text alone would not say what it does, and always for an empty `replacement`.",
+     "members": [
+      {
+       "name": "replacement",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "label",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "CommandRequest",
+     "kind": "class",
+     "signature": "class CommandRequest(\n\tval command: String,\n\tval args: List<String> = emptyList(),\n\tval line: String,\n\tval settings: JsonObject = JsonObject(emptyMap()),\n\tval locale: String? = null,\n) : WithSettings",
+     "since": "1.0.0",
+     "doc": "What the `command` export is given: a line of standard input to one of the manifest's `[[commands]]`.",
+     "members": [
+      {
+       "name": "command",
+       "since": "1.0.0",
+       "doc": "The command's `name` in the manifest."
+      },
+      {
+       "name": "args",
+       "since": "1.0.0",
+       "doc": "The arguments after the name in `hammer <name> [args]`."
+      },
+      {
+       "name": "line",
+       "since": "1.0.0",
+       "doc": "One line of standard input, without its line break."
+      },
+      {
+       "name": "settings",
+       "since": "1.0.0",
+       "doc": "The settings, which Hammer reads again for each line."
+      },
+      {
+       "name": "locale",
+       "since": "1.0.0",
+       "doc": "The UI's BCP 47 tag, such as `fr-CA`, for replying in the user's language; null when unknown."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Server.kt",
+   "sourceSet": "common",
+   "doc": "",
+   "items": [
+    {
+     "id": "ServerResponse",
+     "kind": "class",
+     "signature": "class ServerResponse(\n\tval status: Int,\n\tval body: String,\n)",
+     "since": "1.0.0",
+     "doc": "A service's response to [`serverRequest`](#serverRequest): its HTTP `status`, and its `body` as text.",
+     "members": [
+      {
+       "name": "status",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "body",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "isSuccess",
+       "signature": "val isSuccess: Boolean",
+       "since": "1.0.0",
+       "doc": "Whether `status` is from 200 to 299."
+      }
+     ]
+    },
+    {
+     "id": "ServerResponse.error",
+     "kind": "function",
+     "signature": "fun error(): ServerException?",
+     "since": "1.0.0",
+     "doc": "What a status other than success means, to throw; null on success. 429 is [`RateLimited`](#ServerErrorKind), any other 4xx [`Rejected`](#ServerErrorKind), and anything else [`ServiceFailed`](#ServerErrorKind). The message is the `displayMessage` the sync server gave for the user, when the body is JSON with one, or else `The service replied <status>` and the body's first 200 characters.\n\n```kotlin\nval response = serverRequest(\"languagetool\", \"GET\", \"/v2/languages\", mapOf(\"Accept\" to \"application/json\"))\nresponse.error()?.let { throw it }\n```"
+    },
+    {
+     "id": "ServerErrorKind",
+     "kind": "class",
+     "signature": "enum class ServerErrorKind { NotSignedIn, Unavailable, Network, NotPermitted, Invalid, RateLimited, Rejected, ServiceFailed }",
+     "since": "1.0.0",
+     "doc": "Why a request failed: the first five are from Hammer, before any reply; the rest are what [`ServerResponse.error`](#ServerResponse.error) makes of a status.",
+     "members": [
+      {
+       "name": "NotSignedIn",
+       "since": "1.0.0",
+       "doc": "No sync account in this workspace, or its session has ended."
+      },
+      {
+       "name": "Unavailable",
+       "since": "1.0.0",
+       "doc": "The sync server doesn't offer the service."
+      },
+      {
+       "name": "Network",
+       "since": "1.0.0",
+       "doc": "The sync server couldn't be reached."
+      },
+      {
+       "name": "NotPermitted",
+       "since": "1.0.0",
+       "doc": "The manifest doesn't name the service."
+      },
+      {
+       "name": "Invalid",
+       "since": "1.0.0",
+       "doc": "A refused method or path, or a reply that isn't text, or isn't what the service should send."
+      },
+      {
+       "name": "RateLimited",
+       "since": "1.0.0",
+       "doc": "Too many requests: 429. The sync server allows more after a minute."
+      },
+      {
+       "name": "Rejected",
+       "since": "1.0.0",
+       "doc": "The service refused the request, such as one too large or in a language it doesn't check: 4xx."
+      },
+      {
+       "name": "ServiceFailed",
+       "since": "1.0.0",
+       "doc": "The service failed, or the sync server couldn't reach it: 5xx, or any other status that is not success."
+      }
+     ]
+    },
+    {
+     "id": "ServerException",
+     "kind": "class",
+     "signature": "class ServerException(\n\tval kind: ServerErrorKind,\n\tval message: String,\n) : Exception",
+     "since": "1.0.0",
+     "doc": "A failed request to a service, and why: `kind`. The user sees its message when it escapes the plugin.",
+     "members": [
+      {
+       "name": "kind",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "serverRequest",
+     "kind": "function",
+     "signature": "fun serverRequest(\n\tservice: String,\n\tmethod: String,\n\tpath: String,\n\theaders: Map<String, String> = emptyMap(),\n\tbody: ByteArray? = null,\n): ServerResponse",
+     "since": "1.0.0",
+     "doc": "Sends a request to `service` on the user's own Hammer sync server, such as `languagetool`, at `path` under it (such as `/v2/check`), and waits for its response. `method` is `GET` or `POST`. Hammer sends only the `Content-Type` and `Accept` `headers`, dropping any others, and an empty `body` is sent as none. A response of any status is returned; [`ServerResponse.error`](#ServerResponse.error) says what one other than success means. Throws [`ServerException`](#ServerException) when there is no response.\n\nHammer sends it as the signed-in user, so the plugin never holds their credentials, and only to the services the manifest names:\n\n```kotlin\n[permissions]\nhammerServer = [\"languagetool\"]\n```\n\n[`hammer.languagetool.LanguageTool`](#languagetool.LanguageTool) has typed functions for the `languagetool` service."
+    }
+   ]
+  },
+  {
+   "name": "Text.kt",
+   "sourceSet": "common",
+   "doc": "",
+   "items": [
+    {
+     "id": "Word",
+     "kind": "class",
+     "signature": "data class Word(\n\tval text: String,\n\tval start: Int,\n\tval end: Int,\n)",
+     "since": "1.0.0",
+     "doc": "A word in a text: `text`, from `start` up to `end`, indexes into the text's String as a [`Diagnostic`](#Diagnostic) takes them.",
+     "members": [
+      {
+       "name": "text",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "start",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "end",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "String.words",
+     "kind": "function",
+     "signature": "fun String.words(): List<Word>",
+     "since": "1.0.0",
+     "doc": "The words in this text, in order. A word is a run of letters, with any combining marks on them, so accents, Indic vowel signs, and Arabic vowel marks stay in their word. An apostrophe (`'` or `’`), the Catalan middle dot, Hebrew's geresh and gershayim, ZWNJ, ZWJ, or a soft hyphen between two letters stays inside too, so \"don't\", \"l'arbre\", and \"col·lecció\" are one word each. Digits, hyphens, and everything else end a word.\n\nChinese and Japanese put no spaces between words, so each of their characters (Han, kana, and Bopomofo) is a word of its own. Thai, Lao, Khmer, and Burmese don't either, but there each run of letters is one word.\n\nLetters come from a table of Unicode 17, the same one the Rust kit's `words` and the C kit's `hammer_words` use, so all three split text the same way.\n\nKotlin/Wasm's `Regex` is slow in Hammer's interpreter, so search text with this and String's own functions:\n\n```kotlin\ntext.words().filter { it.text.equals(\"very\", ignoreCase = true) }.map { word ->\n\tDiagnostic(paragraph, word.start, word.end, \"“Very” rarely helps\", listOf(Fix(\"\", \"Remove “very”\")))\n}\n```"
+    }
+   ]
+  },
+  {
+   "name": "ActionDriver.kt",
+   "sourceSet": "jvm",
+   "doc": "",
+   "items": [
+    {
+     "id": "ActionDriver",
+     "kind": "class",
+     "signature": "class ActionDriver(\n\taction: String,\n\thandle: (ActionRequest) -> ActionReply?,\n\tproject: String = \"Project\",\n\tsettings: JsonObject = JsonObject(emptyMap()),\n\tcontext: ActionRequest.Context = ActionRequest.Context(),\n\tlocale: String? = null,\n\tfields: List<ActionReply.Field> = manifestFields(action),\n)",
+     "since": "1.0.0",
+     "doc": "Runs an action's handler in a JVM test as Hammer runs it. `handle` is the function the `action` export calls, such as `::wave`, and `action` the action's name in the manifest; `project`, `settings`, `context`, and `locale` go in each request. [`open`](#ActionDriver.open) shows the manifest's `[[actions.field]]`s, read from the plugin's `manifest.toml` unless `fields` are given, or calls at once when there are none. [`fill`](#ActionDriver.fill) sets a field, [`run`](#ActionDriver.run) presses Run on the manifest's page, and [`press`](#ActionDriver.press) presses a page's button.\n\n```kotlin\nval wave = ActionDriver(\"wave\", ::wave, project = \"Storm\").open()\nwave.fill(\"name\", \"Mara\").press(\"next\")\nassertEquals(\"Mara\", wave.state<Wave>()?.name)\nwave.fill(\"times\", 2).press(\"wave\")\nassertEquals(listOf(\"Mara waved 2 times\"), wave.messages)\n```\n\nBefore calling, Hammer's own checks run (required, an int's bounds, a choice's options, an entity's kinds, a file's size and extension) unless the button has `validate = false` or a change makes the call; what they find is in `errors`, and the handler is not called. With no project to look in, it cannot check that an entity's picks exist, or their entry types and tags, so a test fills in what the user could pick.\n\nEach call carries the page's values and its state, and its reply is applied as Hammer would: errors keep the page, its values, and its state; a page replaces the one showing; `open` ends the action; and a reply with none of these ends it too or, after a change call ([`ActionReply.Field.onChange`](#ActionReply.Field)), leaves the page as it was. A page replacing the manifest's after a change call keeps its Run. Errors from a call made with no page showing end the action too, their messages joining `messages`.\n\nDuring each call the driver answers `action.file` with the files filled in, so [`PickedFile.read`](#PickedFile.read) works, and passes every other operation on to [`host`](#host).\n\nA reply Hammer would refuse throws `IllegalStateException`:\n\n- a field of an unknown type, or with no label unless it is markdown\n- `onChange` on a field that is not a bool, choice, scenes, or entity\n- a markdown field with blank markdown\n- a choice with no options\n- an entity field with an unknown kind or entry type, entry types without `entry` among its kinds, or a default that is not an item (a list of them with `multiple`)\n- a file field with an extension that is not 1 to 16 lowercase letters and digits, a `maxMib` outside 1 to 32, a default, or `multiple`\n- state over 1 MiB\n- an `open` to an unknown place",
+     "members": [
+      {
+       "name": "page",
+       "signature": "val page: ActionReply.Page? = null",
+       "since": "1.0.0",
+       "doc": "The page showing, or null before [`open`](#ActionDriver.open) and once the action has ended."
+      },
+      {
+       "name": "values",
+       "signature": "val values: Map<String, JsonElement>",
+       "since": "1.0.0",
+       "doc": "The page's values by field key, as the next call's input carries them. A new page's start at each field's default, or its type's empty value; a markdown field has none."
+      },
+      {
+       "name": "errors",
+       "signature": "val errors: Map<String, String>",
+       "since": "1.0.0",
+       "doc": "Messages shown under the page's fields by key, or for the whole page under `\"\"`: Hammer's checks' or the plugin's. A plugin's errors for keys that are no field's are joined under `\"\"`, as Hammer shows them."
+      },
+      {
+       "name": "messages",
+       "signature": "val messages: List<String>",
+       "since": "1.0.0",
+       "doc": "Every reply's message, in order, across every run."
+      },
+      {
+       "name": "opened",
+       "signature": "val opened: ActionReply.Open? = null",
+       "since": "1.0.0",
+       "doc": "What the action ended by opening, if it did."
+      },
+      {
+       "name": "ended",
+       "signature": "val ended: Boolean = false",
+       "since": "1.0.0",
+       "doc": "Whether the action has ended."
+      },
+      {
+       "name": "requests",
+       "signature": "val requests: List<ActionRequest>",
+       "since": "1.0.0",
+       "doc": "Every request the handler was called with, in order, across every run."
+      }
+     ]
+    },
+    {
+     "id": "ActionDriver.open",
+     "kind": "function",
+     "signature": "fun open(): ActionDriver",
+     "since": "1.0.0",
+     "doc": "Opens the action, as from its menu item: a fresh run, whatever came before. Throws `IllegalStateException` when Hammer would refuse the manifest's fields."
+    },
+    {
+     "id": "ActionDriver.fill",
+     "kind": "function",
+     "signature": "fun fill(key: String, value: String): ActionDriver",
+     "since": "1.0.0",
+     "doc": "Sets a text field to this text, or a choice to the option with this value."
+    },
+    {
+     "id": "ActionDriver.fill",
+     "kind": "function",
+     "signature": "fun fill(key: String, value: Boolean): ActionDriver",
+     "since": "1.0.0",
+     "doc": "Sets a bool field."
+    },
+    {
+     "id": "ActionDriver.fill",
+     "kind": "function",
+     "signature": "fun fill(key: String, value: Int): ActionDriver",
+     "since": "1.0.0",
+     "doc": "Sets an int field, or a scenes field of one scene to this id."
+    },
+    {
+     "id": "ActionDriver.fill",
+     "kind": "function",
+     "signature": "fun fill(key: String, value: List<Int>): ActionDriver",
+     "since": "1.0.0",
+     "doc": "Sets a scenes field to these scene ids."
+    },
+    {
+     "id": "ActionDriver.fill",
+     "kind": "function",
+     "signature": "fun fill(key: String, value: EntityRef?): ActionDriver",
+     "since": "1.0.0",
+     "doc": "Sets an entity field to this pick, or none."
+    },
+    {
+     "id": "ActionDriver.fill",
+     "kind": "function",
+     "signature": "fun fill(key: String, value: List<EntityRef>): ActionDriver",
+     "since": "1.0.0",
+     "doc": "Sets an entity field of several items to these picks."
+    },
+    {
+     "id": "ActionDriver.fill",
+     "kind": "function",
+     "signature": "fun fill(key: String, fileName: String, content: ByteArray): ActionDriver",
+     "since": "1.1.0",
+     "doc": "Sets a file field to a file named `fileName` holding `content`, as if the user picked it: its value is the [`PickedFile`](#PickedFile) Hammer would send, whose [`PickedFile.read`](#PickedFile.read) returns `content`. `fill(key, JsonNull)` clears it. Throws `IllegalArgumentException` for a field that is not a file field.\n\n```kotlin\nval read = ActionDriver(\"read\", ::readFile).open()\nread.fill(\"file\", \"Notes.md\", \"Rain fell.\".encodeToByteArray()).run()\n```"
+    },
+    {
+     "id": "ActionDriver.fill",
+     "kind": "function",
+     "signature": "fun fill(key: String, value: JsonElement): ActionDriver",
+     "since": "1.0.0",
+     "doc": "Sets a field's value, as every other `fill` does through this one; on an [`ActionReply.Field.onChange`](#ActionReply.Field) field, a new value calls the action as Hammer does. Throws `IllegalStateException` when no page is showing, and `IllegalArgumentException` when the page has no field `key`, or it is a markdown field."
+    },
+    {
+     "id": "ActionDriver.run",
+     "kind": "function",
+     "signature": "fun run(): ActionDriver",
+     "since": "1.0.0",
+     "doc": "Presses Run on the manifest's page, calling the action with no button. Throws `IllegalStateException` on any other page, which [`press`](#ActionDriver.press) is for."
+    },
+    {
+     "id": "ActionDriver.press",
+     "kind": "function",
+     "signature": "fun press(id: String): ActionDriver",
+     "since": "1.0.0",
+     "doc": "Presses the page's button `id`, calling the action once Hammer's checks pass, or without them when the button has `validate = false`. Throws `IllegalStateException` when the page has no such button."
+    },
+    {
+     "id": "ActionDriver.resume",
+     "kind": "function",
+     "signature": "fun resume(): ActionDriver",
+     "since": "1.0.0",
+     "doc": "Closes the dialog and opens the action again from the same place, as Hammer does with an action that keeps its runs: the page and its values come back, but for file fields, which Hammer does not keep, and the next call carries `resumed`."
+    },
+    {
+     "id": "ActionDriver.state",
+     "kind": "function",
+     "signature": "inline fun <reified T> state(): T?",
+     "since": "1.0.0",
+     "doc": "The page's state read into a `T`, as [`ActionRequest.state`](#ActionRequest) reads it."
+    },
+    {
+     "id": "ActionDriver.manifestFields",
+     "kind": "function",
+     "signature": "fun manifestFields(action: String, manifest: File = File(\"manifest.toml\")): List<ActionReply.Field>",
+     "since": "1.0.0",
+     "doc": "The `[[actions.field]]`s of `action` in `manifest`, by default the plugin's own, since Gradle runs tests in the project's directory. None when there is no such file; throws `IllegalStateException` when it has no such action.\n\n```kotlin\nassertTrue(ActionDriver.manifestFields(\"meet\").isEmpty())\n```"
+    }
+   ]
+  },
+  {
+   "name": "FakeHammerHost.kt",
+   "sourceSet": "jvm",
+   "doc": "",
+   "items": [
+    {
+     "id": "FakeHammerHost",
+     "kind": "class",
+     "signature": "class FakeHammerHost(\n\toperations: Map<String, (JsonObject) -> JsonElement> = emptyMap(),\n\tresourceDirectory: File = File(\"resources\"),\n\tservices: Map<String, (ServiceCall) -> ServerResponse> = emptyMap(),\n\tbytesInput: Map<String, (JsonObject, ByteArray) -> JsonElement> = emptyMap(),\n\tbytesOutput: Map<String, (JsonObject) -> ByteArray> = emptyMap(),\n) : HammerHost",
+     "since": "1.0.0",
+     "doc": "A stand-in for Hammer in JVM tests: `operations` answer calls by name, each given the input and returning the output. An operation with no handler fails as `NotFound`; a handler throws [`OperationException`](#OperationException) to fail.\n\n```kotlin\nval fake = FakeHammerHost(mapOf(\"scene.read\" to { input -> buildJsonObject { put(\"markdown\", \"Rain.\") } }))\nhost = fake\nreport(request)\nassertEquals(listOf(\"Counting Storm\"), fake.progress.map { it[\"message\"]!!.jsonPrimitive.content })\n```\n\nOperations that carry bytes, as `\"bytes\"` in their descriptor says, answer from `bytesInput` or `bytesOutput`, which are looked up before `operations`. A `bytesInput` handler is given the input without `content` and the bytes, sent raw or as base64 `content`; both, or neither, fail as `InvalidInput`. A `bytesOutput` handler returns the bytes, which come back raw after an output of `{}`: only [`callBytes`](#callBytes) reads them, and [`callJson`](#callJson) throws `IllegalStateException`. Bytes sent to any other operation fail as `InvalidInput`.\n\n```kotlin\nhost = FakeHammerHost(bytesOutput = mapOf(\"image.bytes\" to { input -> mapImage }))\nassertContentEquals(mapImage, Hammer.image.bytes(\"Rain\", id = 5))\n```\n\nResources are read from `resourceDirectory`, by default the plugin's own `resources/`, since Gradle runs tests in the project's directory. One outside it, or empty, is null, as in Hammer.\n\n`services` answer `serverRequest` and [`hammer.languagetool.LanguageTool`](#languagetool.LanguageTool) by the service's name. One with no handler fails as [`NotPermitted`](#ServerErrorKind), and a handler throws [`ServerException`](#ServerException) to fail; for a kind made from a status, such as [`RateLimited`](#ServerErrorKind), it returns that status instead. As in Hammer, a method other than `GET` or `POST` fails as [`Invalid`](#ServerErrorKind), as does a path that is not segments of letters, digits, `.`, `_`, and `-`, each after a `/`, or has a `.` or `..` segment; and headers other than `Content-Type` and `Accept` are dropped.\n\n```kotlin\nval fake = FakeHammerHost(services = mapOf(\"languagetool\" to { _ -> ServerResponse(200, reply) }))\nhost = fake\nLanguageTool.check(CheckRequest(text, language = \"en-US\"))\nassertEquals(\"/v2/check\", fake.serviceCalls.single().path)\n```",
+     "members": [
+      {
+       "name": "cache",
+       "signature": "val cache: MutableMap<String, ByteArray>",
+       "since": "1.0.0",
+       "doc": "The plugin's cache by key, to fill before a call or read after it."
+      },
+      {
+       "name": "logged",
+       "signature": "val logged: MutableList<Pair<LogLevel, String>>",
+       "since": "1.0.0",
+       "doc": "Every log line with its level, in order."
+      },
+      {
+       "name": "progress",
+       "signature": "val progress: MutableList<JsonObject>",
+       "since": "1.0.0",
+       "doc": "Every progress report, `{\"fraction\": ..., \"message\": ...}`, in order."
+      },
+      {
+       "name": "serviceCalls",
+       "signature": "val serviceCalls: MutableList<ServiceCall>",
+       "since": "1.0.0",
+       "doc": "Every request to a service, in order, failed ones included."
+      }
+     ]
+    },
+    {
+     "id": "ServiceCall",
+     "kind": "class",
+     "signature": "class ServiceCall(\n\tval service: String,\n\tval method: String,\n\tval path: String,\n\tval headers: Map<String, String>,\n\tval body: ByteArray?,\n)",
+     "since": "1.0.0",
+     "doc": "A request a plugin sent to a service on the sync server, as [`FakeHammerHost`](#FakeHammerHost) received it: the `service`'s name, the `method` in upper case, the `path` under the service, only the `headers` Hammer would send, and the `body`, null when there is none.",
+     "members": [
+      {
+       "name": "service",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "method",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "path",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "headers",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "body",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "bodyText",
+       "signature": "val bodyText: String?",
+       "since": "1.0.0",
+       "doc": "`body` as UTF-8 text, or null when there is none."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Exports.kt",
+   "sourceSet": "wasmWasi",
+   "doc": "",
+   "items": [
+    {
+     "id": "exporter",
+     "kind": "function",
+     "signature": "fun exporter(render: (ExportRequest) -> ByteArray): Int",
+     "since": "1.0.0",
+     "doc": "The `export` export's body: `render` returns the file's bytes, or for a format whose manifest entry sets `output = \"archive\"`, an [`ExportArchive`](#ExportArchive)'s `toJson().encodeToByteArray()`. See [`run`](#run) for how to write an export."
+    },
+    {
+     "id": "action",
+     "kind": "function",
+     "signature": "fun action(handle: (ActionRequest) -> ActionReply?): Int",
+     "since": "1.0.0",
+     "doc": "The `action` export's body: `handle` returns the reply, or null for an empty one, which ends the action without a word or, after a change call ([`ActionReply.Field.onChange`](#ActionReply.Field)), leaves the page as it was. One export runs every action of the manifest:\n\n```kotlin\n@WasmExport\nfun action(): Int = action { request ->\n\twhen (request.action) {\n\t\t\"greet\" -> greet(request)\n\t\telse -> null\n\t}\n}\n```"
+    },
+    {
+     "id": "diagnose",
+     "kind": "function",
+     "signature": "fun diagnose(check: (DiagnoseRequest) -> List<Diagnostic>): Int",
+     "since": "1.0.0",
+     "doc": "The `diagnose` export's body: `check` returns the issues in the request's paragraphs, which [`diagnoseReply`](#diagnoseReply) writes."
+    },
+    {
+     "id": "command",
+     "kind": "function",
+     "signature": "fun command(answer: (CommandRequest) -> String?): Int",
+     "since": "1.0.0",
+     "doc": "The `command` export's body: `answer` returns the line to write to standard output, or null for none."
+    },
+    {
+     "id": "run",
+     "kind": "function",
+     "signature": "fun run(body: () -> String): Int",
+     "since": "1.0.0",
+     "doc": "Runs an export's body: writes its output and returns 0, or on failure writes the exception's message, which is what the user sees, and returns 1. It catches any `Throwable`, so even `TODO()` reports its message.\n\n[`exporter`](#exporter), [`action`](#action), [`diagnose`](#diagnose), and [`command`](#command) are built on it; call it directly only for an export that reads its own [`input`](#input). A plugin has at most one export of each kind: a top-level function in its own `wasmWasiMain`, marked `@WasmExport`, named `export`, `action`, `diagnose`, or `command`, taking nothing and returning Int. JVM tests cannot call it, so test the function it wraps.\n\n```kotlin\n@WasmExport\nfun export(): Int = exporter { helloExport(it).encodeToByteArray() }\n\n@WasmExport\nfun diagnose(): Int = diagnose(::findVery)\n\n@WasmExport\nfun command(): Int = command(::helloCommand)\n```"
+    },
+    {
+     "id": "runBytes",
+     "kind": "function",
+     "signature": "fun runBytes(body: () -> ByteArray): Int",
+     "since": "1.0.0",
+     "doc": "[`run`](#run), for output that is not text. Sets [`host`](#host) to the Extism host, whatever it was before."
+    },
+    {
+     "id": "input",
+     "kind": "function",
+     "signature": "fun input(): ByteArray",
+     "since": "1.0.0",
+     "doc": "The call's raw input. [`exporter`](#exporter), [`action`](#action), [`diagnose`](#diagnose), and [`command`](#command) read it as their request."
+    },
+    {
+     "id": "inputText",
+     "kind": "function",
+     "signature": "fun inputText(): String",
+     "since": "1.0.0",
+     "doc": "The call's raw input as UTF-8 text, with anything malformed replaced."
+    }
+   ]
+  },
+  {
+   "name": "languagetool/LanguageTool.kt",
+   "sourceSet": "common",
+   "doc": "",
+   "items": [
+    {
+     "id": "languagetool.LanguageTool",
+     "kind": "class",
+     "signature": "object LanguageTool",
+     "since": "1.0.0",
+     "doc": "LanguageTool on the user's sync server: the `languagetool` service, which forwards to the LanguageTool server its admin set up. The manifest names it under `permissions.hammerServer`:\n\n```kotlin\n[permissions]\nhammerServer = [\"languagetool\"]\n```\n\nA failure throws [`ServerException`](#ServerException). Send several paragraphs in one check, and cache what comes back, rather than checking each every time.\n\n```kotlin\nval checked = LanguageTool.check(CheckRequest(text, language = request.language ?: \"auto\"))\nchecked.matches.map {\n\tDiagnostic(paragraph, it.offset, it.end, it.message, it.replacements.map { fix -> Fix(fix.value) })\n}\n```",
+     "members": [
+      {
+       "name": "SERVICE",
+       "signature": "const val SERVICE: String",
+       "since": "1.0.0",
+       "doc": "The service's name, as the manifest and [`serverRequest`](#serverRequest) take it."
+      },
+      {
+       "name": "CHECK_PATH",
+       "signature": "const val CHECK_PATH: String",
+       "since": "1.0.0",
+       "doc": "The path [`check`](#languagetool.LanguageTool.check) sends to."
+      },
+      {
+       "name": "LANGUAGES_PATH",
+       "signature": "const val LANGUAGES_PATH: String",
+       "since": "1.0.0",
+       "doc": "The path [`languages`](#languagetool.LanguageTool.languages) reads."
+      },
+      {
+       "name": "DEFAULT_MAX_REQUEST_BYTES",
+       "signature": "const val DEFAULT_MAX_REQUEST_BYTES: Int",
+       "since": "1.0.0",
+       "doc": "The most bytes a check's encoded form may be on a sync server left at its defaults; an admin may allow more. Encoding can triple text that isn't ASCII, so keep a check's text to about 30,000 bytes."
+      }
+     ]
+    },
+    {
+     "id": "languagetool.LanguageTool.check",
+     "kind": "function",
+     "signature": "fun check(request: CheckRequest): CheckResponse",
+     "since": "1.0.0",
+     "doc": "Checks `request`'s text on the sync server's LanguageTool, as a form `POST` to [`CHECK_PATH`](#languagetool.LanguageTool). A status other than success throws its [`ServerResponse.error`](#ServerResponse.error), and a body that can't be read throws [`ServerException`](#ServerException) of kind [`Invalid`](#ServerErrorKind)."
+    },
+    {
+     "id": "languagetool.LanguageTool.languages",
+     "kind": "function",
+     "signature": "fun languages(): List<Language>",
+     "since": "1.0.0",
+     "doc": "The languages the sync server's LanguageTool checks. Fails as [`check`](#languagetool.LanguageTool.check) does."
+    },
+    {
+     "id": "languagetool.Level",
+     "kind": "class",
+     "signature": "enum class Level { Default, Picky }",
+     "since": "1.0.0",
+     "doc": "How picky a check is.",
+     "members": [
+      {
+       "name": "Default",
+       "since": "1.0.0",
+       "doc": "LanguageTool's usual checks."
+      },
+      {
+       "name": "Picky",
+       "since": "1.0.0",
+       "doc": "More checks of style and typography."
+      }
+     ]
+    },
+    {
+     "id": "languagetool.CheckRequest",
+     "kind": "class",
+     "signature": "data class CheckRequest(\n\tval text: String,\n\tval language: String = \"auto\",\n\tval motherTongue: String? = null,\n\tval preferredVariants: List<String> = emptyList(),\n\tval enabledRules: List<String> = emptyList(),\n\tval disabledRules: List<String> = emptyList(),\n\tval enabledCategories: List<String> = emptyList(),\n\tval disabledCategories: List<String> = emptyList(),\n\tval enabledOnly: Boolean = false,\n\tval level: Level = Level.Default,\n)",
+     "since": "1.0.0",
+     "doc": "A check of `text`. Rules and categories are LanguageTool's ids, such as `EN_A_VS_AN` or `TYPOS`.",
+     "members": [
+      {
+       "name": "text",
+       "since": "1.0.0",
+       "doc": "The text to check."
+      },
+      {
+       "name": "language",
+       "since": "1.0.0",
+       "doc": "A language code such as `en-US`, or `auto` for LanguageTool to detect it; a blank one is sent as `auto`."
+      },
+      {
+       "name": "motherTongue",
+       "since": "1.0.0",
+       "doc": "The user's first language, for rules about false friends."
+      },
+      {
+       "name": "preferredVariants",
+       "since": "1.0.0",
+       "doc": "With `auto`, the variants to prefer, such as `en-GB` and `de-AT`."
+      },
+      {
+       "name": "enabledRules",
+       "since": "1.0.0",
+       "doc": "Rules to turn on."
+      },
+      {
+       "name": "disabledRules",
+       "since": "1.0.0",
+       "doc": "Rules to turn off."
+      },
+      {
+       "name": "enabledCategories",
+       "since": "1.0.0",
+       "doc": "Categories to turn on."
+      },
+      {
+       "name": "disabledCategories",
+       "since": "1.0.0",
+       "doc": "Categories to turn off."
+      },
+      {
+       "name": "enabledOnly",
+       "since": "1.0.0",
+       "doc": "Run only the enabled rules and categories, none of the rest."
+      },
+      {
+       "name": "level",
+       "since": "1.0.0",
+       "doc": "How picky the check is."
+      }
+     ]
+    },
+    {
+     "id": "languagetool.CheckRequest.form",
+     "kind": "function",
+     "signature": "fun form(): String",
+     "since": "1.0.0",
+     "doc": "The form LanguageTool reads, URL-encoded, without empty lists, a null [`motherTongue`](#languagetool.CheckRequest), or [`enabledOnly`](#languagetool.CheckRequest) and [`level`](#languagetool.CheckRequest) at their defaults."
+    },
+    {
+     "id": "languagetool.CheckResponse",
+     "kind": "class",
+     "signature": "data class CheckResponse(\n\tval language: CheckedLanguage? = null,\n\tval matches: List<Match> = emptyList(),\n\tval warnings: Warnings = Warnings(),\n)",
+     "since": "1.0.0",
+     "doc": "What a check found: the `language` it was made in, the `matches`, in order, and any `warnings`.",
+     "members": [
+      {
+       "name": "language",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "matches",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "warnings",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "languagetool.Warnings",
+     "kind": "class",
+     "signature": "data class Warnings(\n\tval incompleteResults: Boolean = false,\n)",
+     "since": "1.0.0",
+     "doc": "What LanguageTool warns of about its own check.",
+     "members": [
+      {
+       "name": "incompleteResults",
+       "since": "1.0.0",
+       "doc": "LanguageTool stopped before the end of the text, as when a check takes too long."
+      }
+     ]
+    },
+    {
+     "id": "languagetool.CheckedLanguage",
+     "kind": "class",
+     "signature": "data class CheckedLanguage(\n\tval name: String = \"\",\n\tval code: String = \"\",\n\tval detectedLanguage: DetectedLanguage? = null,\n)",
+     "since": "1.0.0",
+     "doc": "The language the text was checked in, by `name` and `code`, and `detectedLanguage`, the one LanguageTool detected in it.",
+     "members": [
+      {
+       "name": "name",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "code",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "detectedLanguage",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "languagetool.DetectedLanguage",
+     "kind": "class",
+     "signature": "data class DetectedLanguage(\n\tval name: String = \"\",\n\tval code: String = \"\",\n\tval confidence: Double? = null,\n)",
+     "since": "1.0.0",
+     "doc": "The language LanguageTool detected in the text, by `name` and `code`, and its `confidence` in it, null when not given.",
+     "members": [
+      {
+       "name": "name",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "code",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "confidence",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "languagetool.Match",
+     "kind": "class",
+     "signature": "data class Match(\n\tval message: String = \"\",\n\tval shortMessage: String = \"\",\n\tval offset: Int,\n\tval length: Int,\n\tval replacements: List<Replacement> = emptyList(),\n\tval context: Context = Context(),\n\tval sentence: String = \"\",\n\tval rule: Rule = Rule(),\n)",
+     "since": "1.0.0",
+     "doc": "A problem LanguageTool found. `offset` and `length` count UTF-16 units of the text checked, as a Kotlin String does, so they index it directly, and `offset` and `end` go to a [`hammer.Diagnostic`](#Diagnostic) as they are.",
+     "members": [
+      {
+       "name": "message",
+       "since": "1.0.0",
+       "doc": "What is wrong, at length."
+      },
+      {
+       "name": "shortMessage",
+       "since": "1.0.0",
+       "doc": "What is wrong, in brief."
+      },
+      {
+       "name": "offset",
+       "since": "1.0.0",
+       "doc": "Where the match starts."
+      },
+      {
+       "name": "length",
+       "since": "1.0.0",
+       "doc": "How long the match is."
+      },
+      {
+       "name": "replacements",
+       "since": "1.0.0",
+       "doc": "Suggestions for the matched text."
+      },
+      {
+       "name": "context",
+       "since": "1.0.0",
+       "doc": "Some of the text around the match."
+      },
+      {
+       "name": "sentence",
+       "since": "1.0.0",
+       "doc": "The sentence the match is in."
+      },
+      {
+       "name": "rule",
+       "since": "1.0.0",
+       "doc": "The rule that matched."
+      },
+      {
+       "name": "end",
+       "signature": "val end: Int",
+       "since": "1.0.0",
+       "doc": "Where the match ends: `offset` + `length`."
+      }
+     ]
+    },
+    {
+     "id": "languagetool.Match.textIn",
+     "kind": "function",
+     "signature": "fun textIn(text: String): String?",
+     "since": "1.0.0",
+     "doc": "The matched part of `text`, the text that was checked; null when the match runs past its end."
+    },
+    {
+     "id": "languagetool.Replacement",
+     "kind": "class",
+     "signature": "data class Replacement(\n\tval value: String,\n\tval shortDescription: String? = null,\n)",
+     "since": "1.0.0",
+     "doc": "A suggestion for the matched text: `value`, with an optional `shortDescription` of it.",
+     "members": [
+      {
+       "name": "value",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "shortDescription",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "languagetool.Context",
+     "kind": "class",
+     "signature": "data class Context(\n\tval text: String = \"\",\n\tval offset: Int = 0,\n\tval length: Int = 0,\n)",
+     "since": "1.0.0",
+     "doc": "Some of the `text` around a match, with the match's `offset` and `length` in it.",
+     "members": [
+      {
+       "name": "text",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "offset",
+       "since": "1.0.0",
+       "doc": ""
+      },
+      {
+       "name": "length",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "languagetool.Rule",
+     "kind": "class",
+     "signature": "data class Rule(\n\tval id: String = \"\",\n\tval subId: String? = null,\n\tval description: String = \"\",\n\tval issueType: String = \"\",\n\tval category: Category = Category(),\n\tval urls: List<RuleUrl> = emptyList(),\n)",
+     "since": "1.0.0",
+     "doc": "The LanguageTool rule behind a [`Match`](#languagetool.Match).",
+     "members": [
+      {
+       "name": "id",
+       "since": "1.0.0",
+       "doc": "The rule's id, such as `EN_A_VS_AN`, which a [`CheckRequest`](#languagetool.CheckRequest) turns on or off."
+      },
+      {
+       "name": "subId",
+       "since": "1.0.0",
+       "doc": "The id of the part of the rule that matched, when it has several."
+      },
+      {
+       "name": "description",
+       "since": "1.0.0",
+       "doc": "What the rule is about."
+      },
+      {
+       "name": "issueType",
+       "since": "1.0.0",
+       "doc": "Such as `misspelling`, `grammar`, `style`, `typographical`, or `register`."
+      },
+      {
+       "name": "category",
+       "since": "1.0.0",
+       "doc": "The category the rule is in."
+      },
+      {
+       "name": "urls",
+       "since": "1.0.0",
+       "doc": "Pages explaining the rule."
+      }
+     ]
+    },
+    {
+     "id": "languagetool.Category",
+     "kind": "class",
+     "signature": "data class Category(\n\tval id: String = \"\",\n\tval name: String = \"\",\n)",
+     "since": "1.0.0",
+     "doc": "A category of rules.",
+     "members": [
+      {
+       "name": "id",
+       "since": "1.0.0",
+       "doc": "The category's id, such as `TYPOS`, `GRAMMAR`, `STYLE`, or `REDUNDANCY`, which a [`CheckRequest`](#languagetool.CheckRequest) turns on or off."
+      },
+      {
+       "name": "name",
+       "since": "1.0.0",
+       "doc": "The category's name."
+      }
+     ]
+    },
+    {
+     "id": "languagetool.RuleUrl",
+     "kind": "class",
+     "signature": "data class RuleUrl(\n\tval value: String,\n)",
+     "since": "1.0.0",
+     "doc": "A page explaining the rule, at `value`.",
+     "members": [
+      {
+       "name": "value",
+       "since": "1.0.0",
+       "doc": ""
+      }
+     ]
+    },
+    {
+     "id": "languagetool.Language",
+     "kind": "class",
+     "signature": "data class Language(\n\tval name: String,\n\tval code: String,\n\tval longCode: String,\n)",
+     "since": "1.0.0",
+     "doc": "A language the sync server's LanguageTool checks.",
+     "members": [
+      {
+       "name": "name",
+       "since": "1.0.0",
+       "doc": "The language's name."
+      },
+      {
+       "name": "code",
+       "since": "1.0.0",
+       "doc": "The language code, without the variant `longCode` has."
+      },
+      {
+       "name": "longCode",
+       "since": "1.0.0",
+       "doc": "The code with its variant, such as `en-US`, which a [`CheckRequest`](#languagetool.CheckRequest) takes as its language."
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

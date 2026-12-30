@@ -3,3 +3,4 @@ build/
 *.o
 .gradle/
 .kotlin/
+__pycache__/
