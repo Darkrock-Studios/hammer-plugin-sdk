@@ -139,7 +139,8 @@ def without_comments(lines):
 def members(lines):
     """The (name, comment) of each member between a struct's or enum's braces."""
     found, comment = [], []
-    body = re.sub(r"^[^{]*\{", "", lines[0]), *lines[1:-1], re.sub(r"\}[^}]*$", "", lines[-1])
+    body = [re.sub(r"^[^{]*\{", "", lines[0]), *lines[1:]]
+    body[-1] = re.sub(r"\}[^}]*$", "", body[-1])
     for line in body:
         code, _, trailing = line.partition("//")
         if not code.strip():

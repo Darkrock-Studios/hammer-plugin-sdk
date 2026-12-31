@@ -15,7 +15,7 @@ import kotlinx.serialization.DeserializationStrategy
  * LanguageTool on the user's sync server: the `languagetool` service, which forwards to the LanguageTool
  * server its admin set up. The manifest names it under `permissions.hammerServer`:
  *
- * ```
+ * ```toml
  * [permissions]
  * hammerServer = ["languagetool"]
  * ```

@@ -1,3 +1,4 @@
+// Generated from api/operations.json by kotlin/codegen: regenerate rather than edit.
 //! Hammer's operations, typed. Each function runs one operation, as [`crate::call`] would. A plugin may
 //! call only those its manifest's `[permissions]` ask for: each function's documentation names what it needs.
 //!
@@ -20,8 +21,6 @@
 //! fails as NotFound and the other two as InvalidInput, so a plugin that also runs there checks
 //! `ops::ops::list()`, and falls back to `image::get`, `image::add`, or `image::replace`.
 //! [`OperationDescriptor::bytes`] says which side of an operation carries bytes.
-//!
-//! Generated from api/operations.json by kotlin/codegen: regenerate rather than edit.
 #![allow(clippy::all, unused_imports)]
 
 use serde::{Deserialize, Serialize};
