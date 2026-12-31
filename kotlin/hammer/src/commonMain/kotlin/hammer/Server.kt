@@ -79,7 +79,7 @@ class ServerException(val kind: ServerErrorKind, message: String) : Exception(me
  * Hammer sends it as the signed-in user, so the plugin never holds their credentials, and only to the
  * services the manifest names:
  *
- * ```
+ * ```toml
  * [permissions]
  * hammerServer = ["languagetool"]
  * ```

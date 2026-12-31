@@ -86,6 +86,15 @@ class CTest(unittest.TestCase):
         self.assertEqual("The classes.", items["HAMMER_A"]["doc"])
         self.assertEqual("HAMMER_A", items["HAMMER_B"]["group"])
 
+    def test_reads_the_members_of_a_one_line_type_once(self):
+        items, _ = header("""
+            // A format.
+            typedef enum { HAMMER_PLAIN, HAMMER_RICH = 4, HAMMER_FULL } HammerFormat;
+        """)
+        self.assertEqual(
+            ["HAMMER_PLAIN", "HAMMER_RICH", "HAMMER_FULL"], [m["name"] for m in items["HammerFormat"]["members"]]
+        )
+
     def test_leaves_out_internals_and_the_implementation(self):
         items, _ = header("""
             // Internal: a helper.

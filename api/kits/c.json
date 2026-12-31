@@ -458,21 +458,6 @@
        "doc": ""
       },
       {
-       "name": "HammerTextFormat",
-       "since": "1.0.0",
-       "doc": ""
-      },
-      {
-       "name": "HAMMER_TEXT_PLAIN",
-       "since": "1.0.0",
-       "doc": ""
-      },
-      {
-       "name": "HAMMER_TEXT_RICH",
-       "since": "1.0.0",
-       "doc": ""
-      },
-      {
        "name": "HAMMER_TEXT_RICH_EXTENDED",
        "since": "1.0.0",
        "doc": ""

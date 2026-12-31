@@ -1449,7 +1449,7 @@
      "kind": "function",
      "signature": "fun serverRequest(\n\tservice: String,\n\tmethod: String,\n\tpath: String,\n\theaders: Map<String, String> = emptyMap(),\n\tbody: ByteArray? = null,\n): ServerResponse",
      "since": "1.0.0",
-     "doc": "Sends a request to `service` on the user's own Hammer sync server, such as `languagetool`, at `path` under it (such as `/v2/check`), and waits for its response. `method` is `GET` or `POST`. Hammer sends only the `Content-Type` and `Accept` `headers`, dropping any others, and an empty `body` is sent as none. A response of any status is returned; [`ServerResponse.error`](#ServerResponse.error) says what one other than success means. Throws [`ServerException`](#ServerException) when there is no response.\n\nHammer sends it as the signed-in user, so the plugin never holds their credentials, and only to the services the manifest names:\n\n```kotlin\n[permissions]\nhammerServer = [\"languagetool\"]\n```\n\n[`hammer.languagetool.LanguageTool`](#languagetool.LanguageTool) has typed functions for the `languagetool` service."
+     "doc": "Sends a request to `service` on the user's own Hammer sync server, such as `languagetool`, at `path` under it (such as `/v2/check`), and waits for its response. `method` is `GET` or `POST`. Hammer sends only the `Content-Type` and `Accept` `headers`, dropping any others, and an empty `body` is sent as none. A response of any status is returned; [`ServerResponse.error`](#ServerResponse.error) says what one other than success means. Throws [`ServerException`](#ServerException) when there is no response.\n\nHammer sends it as the signed-in user, so the plugin never holds their credentials, and only to the services the manifest names:\n\n```toml\n[permissions]\nhammerServer = [\"languagetool\"]\n```\n\n[`hammer.languagetool.LanguageTool`](#languagetool.LanguageTool) has typed functions for the `languagetool` service."
     }
    ]
   },
@@ -1800,7 +1800,7 @@
      "kind": "class",
      "signature": "object LanguageTool",
      "since": "1.0.0",
-     "doc": "LanguageTool on the user's sync server: the `languagetool` service, which forwards to the LanguageTool server its admin set up. The manifest names it under `permissions.hammerServer`:\n\n```kotlin\n[permissions]\nhammerServer = [\"languagetool\"]\n```\n\nA failure throws [`ServerException`](#ServerException). Send several paragraphs in one check, and cache what comes back, rather than checking each every time.\n\n```kotlin\nval checked = LanguageTool.check(CheckRequest(text, language = request.language ?: \"auto\"))\nchecked.matches.map {\n\tDiagnostic(paragraph, it.offset, it.end, it.message, it.replacements.map { fix -> Fix(fix.value) })\n}\n```",
+     "doc": "LanguageTool on the user's sync server: the `languagetool` service, which forwards to the LanguageTool server its admin set up. The manifest names it under `permissions.hammerServer`:\n\n```toml\n[permissions]\nhammerServer = [\"languagetool\"]\n```\n\nA failure throws [`ServerException`](#ServerException). Send several paragraphs in one check, and cache what comes back, rather than checking each every time.\n\n```kotlin\nval checked = LanguageTool.check(CheckRequest(text, language = request.language ?: \"auto\"))\nchecked.matches.map {\n\tDiagnostic(paragraph, it.offset, it.end, it.message, it.replacements.map { fix -> Fix(fix.value) })\n}\n```",
      "members": [
       {
        "name": "SERVICE",

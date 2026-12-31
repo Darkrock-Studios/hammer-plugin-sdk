@@ -35,11 +35,10 @@ class RustGenerator(private val api: Api) {
 
 	fun write(file: File) {
 		out.clear()
+		line("// Generated from api/operations.json by kotlin/codegen: regenerate rather than edit.")
 		line("//! Hammer's operations, typed. Each function runs one operation, as [`crate::call`] would. A plugin may")
 		line("//! call only those its manifest's `[permissions]` ask for: each function's documentation names what it needs.")
 		MODULE_DOC.lines().forEach { line("//! $it".trimEnd()) }
-		line("//!")
-		line("//! Generated from api/operations.json by kotlin/codegen: regenerate rather than edit.")
 		line("#![allow(clippy::all, unused_imports)]")
 		line()
 		line("use serde::{Deserialize, Serialize};")
